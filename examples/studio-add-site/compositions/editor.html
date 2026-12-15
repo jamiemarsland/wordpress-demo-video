@@ -175,7 +175,7 @@
     data-composition-id="editor"
     data-width="1920"
     data-height="1080"
-    data-composition-variables='[{"id": "brandColor", "type": "color", "label": "Brand colour", "default": "#3858e9"}, {"id": "brandDeep", "type": "color", "label": "Brand colour, darker end of the background", "default": "#1a2f9e"}, {"id": "videoTitle", "type": "string", "label": "Opening title", "default": "Add a site in WordPress Studio"}, {"id": "videoKicker", "type": "string", "label": "Line under the opening title", "default": "A local WordPress site in seconds"}, {"id": "endTitle", "type": "string", "label": "Closing line", "default": "Your turn."}, {"id": "endLink", "type": "string", "label": "Closing link", "default": "developer.wordpress.com/studio"}, {"id": "siteName", "type": "string", "label": "Site name", "default": "Atlas & Ink"}]'
+    data-composition-variables='[{"id": "brandColor", "type": "color", "label": "Brand colour", "default": "#3858e9"}, {"id": "brandDeep", "type": "color", "label": "Brand colour, darker end of the background", "default": "#1a2f9e"}, {"id": "videoTitle", "type": "string", "label": "Opening title", "default": "Add a site in WordPress Studio"}, {"id": "videoKicker", "type": "string", "label": "Line under the opening title", "default": "A local WordPress site in seconds"}, {"id": "endTitle", "type": "string", "label": "Closing line", "default": "Your turn."}, {"id": "endLink", "type": "string", "label": "Closing link", "default": "developer.wordpress.com/studio"}, {"id": "siteName", "type": "string", "label": "Site name", "default": "Atlas & Ink"}, {"id":"zoom","type":"enum","label":"Camera zooms","options":[{"value":"none","label":"None"},{"value":"calm","label":"Calm"},{"value":"standard","label":"Standard"},{"value":"lively","label":"Lively"}],"default":"standard"}]'
   >
     <div id="rs-view" class="clip" data-start="0" data-duration="18" data-track-index="0">
       <div id="rs-bg"></div>
@@ -227,6 +227,7 @@
         {
           brandColor: "#3858e9",
           brandDeep: "#1a2f9e",
+          zoom: "standard",
           videoTitle: "Add a site in WordPress Studio",
           videoKicker: "A local WordPress site in seconds",
           endTitle: "Your turn.",
@@ -336,17 +337,29 @@
         tl.set("#rs-ripple", { x: p.x, y: p.y }, time);
         tl.fromTo("#rs-ripple", { scale: 0.25, opacity: 1 }, { scale: 1.5, opacity: 0, duration: 0.5, ease: "power2.out", immediateRender: false }, time);
       };
-      // Zoom in on a point for a while, then come back out
-      const zoomOn = (p, s, start, end, ease = 0.8) => {
-        camTo(wide, focus(p, s), start, ease);
-        camTo(focus(p, s), wide, end, ease);
+      // How much the camera moves, set by the "zoom" variable: how far in (1 = as written), how long it takes, how it eases
+      const ZOOMS = {
+        none: [0, 1, "none"], // the camera stays still
+        calm: [0.45, 1.3, "sine.inOut"], // a gentle lean in
+        standard: [1, 1, "power2.inOut"],
+        lively: [1.25, 0.7, "power3.inOut"], // closer and quicker
+      };
+      const [zoomFar, zoomSlow, zoomEase] = ZOOMS[vars.zoom] || ZOOMS.standard;
+      // Zoom in on a point for a while, then come back out. Zooms are written in the order they happen.
+      let zoomOut = null;
+      const zoomOn = (p, s, start, end, duration = 0.8) => {
+        const close = focus(p, 1 + (s - 1) * zoomFar);
+        // A slower level must still be back out before the next zoom begins
+        if (zoomOut && start > zoomOut.start && start < zoomOut.start + zoomOut.move.duration()) zoomOut.move.duration(start - zoomOut.start);
+        camTo(wide, close, start, Math.min(duration * zoomSlow, end - start));
+        zoomOut = { start: end, move: camTo(close, wide, end, duration * zoomSlow).recent() };
       };
       const fade = (sel, from, to, start, duration = 0.4) =>
         tl.fromTo(sel, from, { ...to, duration, ease: "power2.out", immediateRender: false }, start);
       const glide = (from, to, start, duration, ease = "power2.inOut") =>
         tl.fromTo("#rs-pointer", { x: from.x, y: from.y }, { x: to.x, y: to.y, duration, ease }, start);
       const camTo = (from, to, start, duration) =>
-        tl.fromTo("#rs-cam", from, { ...to, duration, ease: "power2.inOut" }, start);
+        tl.fromTo("#rs-cam", from, { ...to, duration, ease: zoomEase }, start);
       tl.set("#rs-cam", wide, 0);
       tl.set("#rs-ripple", { opacity: 0 }, 0);
 

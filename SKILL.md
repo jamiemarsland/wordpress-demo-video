@@ -174,6 +174,23 @@ install software for them without asking.
   `press(time, point)` so the click ripple lands on it.
 - Zooms: `zoomOn(point, scale, start, end)`. Zoom in for reading and typing
   (1.4 to 1.6), come back out before the pointer crosses the screen.
+- How strong the zooms are is one setting, the `zoom` variable. Write the
+  scales for `standard` and let the level do the rest:
+
+  | `zoom` | What it looks like |
+  | --- | --- |
+  | `none` | The camera stays still |
+  | `calm` | A slow, gentle lean in, about half as close |
+  | `standard` | As written in the scene |
+  | `lively` | Closer and quicker |
+
+  Set it on the scene's element in `index.html`, next to
+  `data-composition-src`: `data-variable-values='{"zoom":"calm"}'` (add it to
+  the list if other variables are already there), then render. Use `calm` when
+  the person says slow, subtle or less movement, `none` when motion could
+  bother viewers, `lively` for short social clips. Write `zoomOn` calls in the
+  order they happen. At `lively`, look at the frames: what is being clicked or
+  typed must still be in view.
 - Captions: one short line per step in the `captions` list. Say what the
   person is doing, in their words ("Give your post a title"), not the name of
   the control.
@@ -193,6 +210,7 @@ for another brand or language without touching the story:
 | `videoTitle`, `videoKicker` | The opening card |
 | `endTitle`, `endLink` | The closing card |
 | `assets/brand/logo.svg` | The logo on both cards |
+| `zoom` | How much the camera moves: `none`, `calm`, `standard` or `lively` (see Rules for scenes) |
 
 Use the person's real logo file. Do not draw a logo from memory.
 
