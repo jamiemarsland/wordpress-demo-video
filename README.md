@@ -27,7 +27,7 @@ git -C ~/.claude/skills/wordpress-demo-video pull
 - Node 20 or later, and ffmpeg
 - The HyperFrames skill, which turns the copies into a video
 - A browser for the copy step: `npx playwright-core install chromium`
-- For music or a voice-over only: your own ElevenLabs key, in `ELEVENLABS_API_KEY`. Each call uses your ElevenLabs credits.
+- For music or a voice-over only: audio files from any service you use, such as Artlist. Or have the skill make them with ElevenLabs, which needs your own key in `ELEVENLABS_API_KEY` and uses your credits.
 
 It has only been run on a Mac so far.
 

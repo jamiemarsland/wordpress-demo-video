@@ -7,18 +7,23 @@
 //       and makes one recording per line in assets/sound/ with ElevenLabs. Needs ELEVENLABS_API_KEY; each new or
 //       changed line spends credits, unchanged lines are kept. It prints how long each line runs and any that
 //       run into the next. Then: node sound.mjs place <demo folder> --voice ...
+//   node sound.mjs voice <demo folder> --from <folder of recordings>
+//       The same, with recordings made anywhere else (Artlist, another AI voice service, a person with a microphone):
+//       one audio file per line of voice.txt, in file name order (1.wav, 2.wav ...). No key, spends nothing.
 //   node sound.mjs voices
 //       Lists the voices on the person's ElevenLabs account, with their ids. Spends nothing.
 //
 //   node sound.mjs music <demo folder> --seconds 19 [--style "soft felt piano, light marimba"] [--bpm 100]
 //       Makes assets/sound/music.mp3 with ElevenLabs Music. Needs ELEVENLABS_API_KEY; each call spends credits.
-//   node sound.mjs place <demo folder> [--clicks 3.15,10.85] [--typing 3.45-5.35,6.1-9.6] [--music] [--music-volume 0.5] [--voice]
+//   node sound.mjs place <demo folder> [--clicks 3.15,10.85] [--typing 3.45-5.35,6.1-9.6] [--music [track file]] [--music-volume 0.5] [--voice]
 //       Copies the click and typing sounds into the demo and writes the <audio> tags into index.html.
+//       --music with a file brings in that track (mp3, wav, m4a ...) from any library, at the level the kit expects;
+//       --music alone uses the track the demo already has.
 //       Run it again to change them; with no options it removes all sound.
 //       The click and typing sounds ship in kit/sounds (public-domain recordings, see CREDITS.md there).
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, readdirSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, readdirSync, unlinkSync, statSync, renameSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,16 +35,18 @@ const arg = (k, d) => {
   const v = process.argv[i + 1];
   return v === undefined || v.startsWith("--") ? true : v;
 };
+const MUSIC_LEVEL = -12; // LUFS, before the volume set in the demo
 const need = (ok, msg) => { if (!ok) { console.error(msg); process.exit(1); } };
 
 async function eleven(url, body, out) {
   const key = process.env.ELEVENLABS_API_KEY;
-  need(key, "ELEVENLABS_API_KEY is not set. Music and voice-over need the person's own ElevenLabs key; clicks and typing do not.");
+  need(key, "ELEVENLABS_API_KEY is not set. Making music or a voice-over here needs the person's own ElevenLabs key. Audio made elsewhere does not: voice --from <folder>, or place --music <track file>.");
   const res = await fetch(url, { method: "POST", headers: { "xi-api-key": key, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   need(res.ok, `ElevenLabs ${res.status}: ${res.ok ? "" : await res.text()}`);
   writeFileSync(out, Buffer.from(await res.arrayBuffer()));
 }
 const seconds = (file) => +execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]).toString().trim();
+const loudness = (file) => +((spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-af", "ebur128", "-f", "null", "-"]).stderr.toString().match(/I:\s+(-?[\d.]+) LUFS/g) || []).pop()?.match(/-?[\d.]+/)[0] ?? NaN);
 
 if (cmd === "music") {
   need(target && existsSync(path.join(target, "index.html")), "usage: node sound.mjs music <demo folder> --seconds <video length>");
@@ -90,9 +97,33 @@ if (cmd === "music") {
   const dir = path.join(target, "assets/sound");
   mkdirSync(dir, { recursive: true });
   let made = 0, spent = 0;
+  // Recordings made somewhere else: one file per line, in file name order
+  const from = arg("from");
+  let files = [];
+  if (from !== undefined) {
+    need(from !== true && existsSync(from) && statSync(from).isDirectory(), "--from needs the folder the recordings are in");
+    files = readdirSync(from).filter((f) => !f.startsWith(".") && /\.(mp3|wav|m4a|aac|aiff?|flac|ogg|opus)$/i.test(f)).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    need(files.length === lines.length, `${script} has ${lines.length} line(s) but ${from} has ${files.length} recording(s)${files.length ? ": " + files.join(", ") : ""}. There must be one recording per line, in file name order.`);
+  } else if (existsSync(path.join(dir, "voice.json")) && JSON.parse(readFileSync(path.join(dir, "voice.json"), "utf8")).from) {
+    need(arg("voice") && arg("voice") !== true, "This demo's voice-over uses recordings made elsewhere. Add --from <folder> to use them again, or --voice <voice id> to record every line with ElevenLabs, which spends credits.");
+  }
   for (const [i, line] of lines.entries()) {
     // The neighbouring lines are sent too, so each one is spoken as part of the whole and not as a lone sentence
     const before = lines.slice(0, i).map((l) => l.text).join(" "), after = lines.slice(i + 1).map((l) => l.text).join(" ");
+    if (files.length) {
+      const src = path.join(from, files[i]);
+      line.source = files[i];
+      line.file = "voice-" + createHash("sha1").update(readFileSync(src)).digest("hex").slice(0, 10) + ".mp3";
+      const out = path.join(dir, line.file);
+      if (!existsSync(out)) {
+        // Cut the silence before the first word and after the last, and bring every line to the same level
+        const trim = "silenceremove=start_periods=1:start_threshold=-45dB";
+        execFileSync("ffmpeg", ["-v", "error", "-y", "-i", src, "-map", "0:a:0", "-af", `${trim},areverse,${trim},areverse,apad=pad_dur=0.15,loudnorm=I=-17:TP=-1.5:LRA=11`, "-ar", "44100", "-b:a", "128k", out]);
+        made++;
+      }
+      line.seconds = +seconds(out).toFixed(2);
+      continue;
+    }
     line.file = "voice-" + createHash("sha1").update([voice, model, speed, line.text].join("|")).digest("hex").slice(0, 10) + ".mp3";
     const out = path.join(dir, line.file);
     if (!existsSync(out)) {
@@ -107,17 +138,17 @@ if (cmd === "music") {
   }
   // Recordings of lines that are no longer in the script
   for (const f of readdirSync(dir)) if (/^voice-[0-9a-f]{10}\.mp3$/.test(f) && !lines.some((l) => l.file === f)) unlinkSync(path.join(dir, f));
-  writeFileSync(path.join(dir, "voice.json"), JSON.stringify({ voice, model, speed, lines }, null, 2));
+  writeFileSync(path.join(dir, "voice.json"), JSON.stringify(files.length ? { from: path.basename(path.resolve(from)), lines } : { voice, model, speed, lines }, null, 2));
   const videoLength = +((readFileSync(path.join(target, "index.html"), "utf8").match(/data-composition-id="main"[\s\S]*?data-duration="([\d.]+)"/) || [])[1] || 0);
-  console.log(`${lines.length} line(s): ${made} recorded (${spent} characters sent to ElevenLabs), ${lines.length - made} kept from before`);
+  console.log(files.length ? `${lines.length} line(s), ${made} new recording(s) from ${from}. Check each file says its line:` : `${lines.length} line(s): ${made} recorded (${spent} characters sent to ElevenLabs), ${lines.length - made} kept from before`);
   let late = 0;
   lines.forEach((l, i) => {
     const end = l.at + l.seconds, next = lines[i + 1] ? lines[i + 1].at : videoLength || Infinity;
     const over = end - next;
     if (over > 0) late++;
-    console.log(`  ${l.at.toFixed(1)}-${end.toFixed(1)} s  ${l.text}${over > 0 ? `\n      RUNS ${over.toFixed(1)} s ${lines[i + 1] ? "INTO THE NEXT LINE" : "PAST THE END OF THE VIDEO"}: shorten it, start it earlier, or move what follows` : ""}`);
+    console.log(`  ${l.at.toFixed(1)}-${end.toFixed(1)} s  ${l.source ? l.source + ": " : ""}${l.text}${over > 0 ? `\n      RUNS ${over.toFixed(1)} s ${lines[i + 1] ? "INTO THE NEXT LINE" : "PAST THE END OF THE VIDEO"}: shorten it, start it earlier, or move what follows` : ""}`);
   });
-  console.log(late ? `${late} line(s) do not fit. Fix voice.txt and run this again (only changed lines are recorded again).` : `All lines fit. Next: node sound.mjs place ${target} --voice (with the clicks, typing and music options you already use)`);
+  console.log(late ? `${late} line(s) do not fit. Fix voice.txt and run this again ${files.length ? "with the new recordings" : "(only changed lines are recorded again)"}.` : `All lines fit. Next: node sound.mjs place ${target} --voice (with the clicks, typing and music options you already use)`);
 } else if (cmd === "place") {
   const file = path.join(target || "", "index.html");
   need(target && existsSync(file), "usage: node sound.mjs place <demo folder> [--clicks 1.2,3.4] [--typing 1.5-3.4] [--music]");
@@ -140,8 +171,20 @@ if (cmd === "music") {
   const musicVolume = arg("music-volume") !== undefined && arg("music-volume") !== true ? arg("music-volume") : was.volume && was.voiced === !!voiced ? was.volume : voiced ? "0.2" : "0.5";
   if (music) {
     const src = path.join(dir, "music.mp3");
-    need(existsSync(src), `No ${src}. Make it first: node sound.mjs music <demo folder> --seconds <video length>, or put the person's own track there.`);
-    tags.push(`<audio id="snd-music" class="clip" src="assets/sound/music.mp3" data-start="0" data-duration="${Math.min(seconds(src), videoLength).toFixed(2)}" data-track-index="10" data-volume="${musicVolume}" data-fade-out="0.6"></audio>`);
+    if (music !== true) {
+      need(existsSync(music) && statSync(music).isFile(), `No track at ${music}`);
+      mkdirSync(dir, { recursive: true });
+      // Library tracks are mastered loud. Bring the track to one level, so the volumes here mean the same for any track.
+      const level = loudness(music), tmp = src + ".new.mp3";
+      need(Number.isFinite(level), `Could not read any sound in ${music}`);
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-i", music, "-map", "0:a:0", "-af", `volume=${(MUSIC_LEVEL - level).toFixed(2)}dB,alimiter=limit=0.89:level=false`, "-ar", "44100", "-b:a", "192k", tmp]);
+      renameSync(tmp, src);
+      console.log(`brought in ${path.basename(music)} (${seconds(src).toFixed(1)} s, ${level.toFixed(1)} LUFS brought to ${MUSIC_LEVEL})`);
+    }
+    need(existsSync(src), `No ${src}. Bring in a track with --music <track file>, or make one: node sound.mjs music <demo folder> --seconds <video length>`);
+    // A track that is longer than the video is cut off at the end, so it gets a longer fade
+    const fade = seconds(src) > videoLength + 1 ? 2 : 0.6;
+    tags.push(`<audio id="snd-music" class="clip" src="assets/sound/music.mp3" data-start="0" data-duration="${Math.min(seconds(src), videoLength).toFixed(2)}" data-track-index="10" data-volume="${musicVolume}" data-fade-out="${fade}"></audio>`);
   }
   if (voiced) {
     const list = path.join(dir, "voice.json");
