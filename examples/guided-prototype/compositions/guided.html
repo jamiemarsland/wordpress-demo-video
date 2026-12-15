@@ -1,0 +1,655 @@
+<template>
+  <!-- PROTOTYPE: a guided first run for the site editor.
+       Underneath is the real site editor, copied from a running WordPress (see capture/flows/site-editor.mjs),
+       including the theme's real looks. Everything with a gp- name is the new idea, drawn on top. -->
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      background: #fff;
+      overflow: hidden;
+    }
+    #gp-view {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    #gp-cam {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1920px;
+      height: 1080px;
+      transform-origin: 0 0;
+    }
+    #gp-stage {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1280px;
+      height: 720px;
+      zoom: 1.5;
+      isolation: isolate;
+      overflow: hidden;
+      background: #fff;
+      font-family: Inter, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      color: #1e1e1e;
+      -webkit-font-smoothing: antialiased;
+      --blue: #3858e9;
+    }
+    #gp-stage * {
+      box-sizing: border-box;
+    }
+    .gp-screen {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1280px;
+      height: 720px;
+      border: 0;
+      visibility: hidden;
+    }
+    .gp-off {
+      visibility: hidden;
+    }
+
+    /* Quietens the advanced toolbar while the guide is open */
+    #gp-quiet {
+      position: absolute;
+      left: 0;
+      top: 32px;
+      width: 1000px;
+      height: 64px;
+      background: #fff;
+    }
+    #gp-scrim {
+      position: absolute;
+      inset: 0;
+      background: #1e1e1e;
+    }
+
+    /* Welcome card */
+    #gp-welcome {
+      position: absolute;
+      left: 410px;
+      top: 220px;
+      width: 460px;
+      padding: 32px;
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+    }
+    #gp-welcome h2 {
+      margin: 0 0 10px;
+      font-size: 24px;
+      line-height: 1.2;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    #gp-welcome p {
+      margin: 0 0 24px;
+      font-size: 16px;
+      color: #50575e;
+    }
+    .gp-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .gp-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 40px;
+      padding: 0 18px;
+      border-radius: 4px;
+      font-size: 14px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .gp-btn.is-primary {
+      background: var(--blue);
+      color: #fff;
+    }
+    .gp-btn.is-primary.is-down {
+      background: #183ad6;
+    }
+    .gp-btn.is-primary.is-waiting {
+      opacity: 0.45;
+    }
+    .gp-btn.is-plain {
+      color: var(--blue);
+    }
+    .gp-btn.is-outline {
+      color: var(--blue);
+      box-shadow: inset 0 0 0 1px var(--blue);
+    }
+    .gp-btn.is-wide {
+      width: 100%;
+    }
+
+    /* The guide, where the settings sidebar normally sits */
+    #gp-panel {
+      position: absolute;
+      left: 1000px;
+      top: 96px;
+      width: 280px;
+      height: 591px;
+      background: #fff;
+      border-left: 1px solid #e0e0e0;
+      padding: 20px 16px 16px;
+    }
+    .gp-eyebrow {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #757575;
+    }
+    #gp-panel h3 {
+      margin: 4px 0 16px;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    #gp-steps {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 22px;
+    }
+    .gp-step {
+      flex: 1;
+      padding-top: 8px;
+      border-top: 3px solid #e0e0e0;
+      font-size: 12px;
+      font-weight: 500;
+      color: #757575;
+      white-space: nowrap;
+    }
+    .gp-step.is-on {
+      border-top-color: var(--blue);
+      color: #1e1e1e;
+    }
+    .gp-step.is-done {
+      border-top-color: #008a20;
+      color: #008a20;
+    }
+    #gp-body {
+      position: relative;
+      height: 390px;
+    }
+    .gp-pane {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 100%;
+    }
+    .gp-pane h4 {
+      margin: 0 0 6px;
+      font-size: 17px;
+      font-weight: 600;
+    }
+    .gp-pane p {
+      margin: 0 0 14px;
+      font-size: 13px;
+      color: #50575e;
+    }
+    #gp-input {
+      height: 44px;
+      padding: 0 12px;
+      margin-bottom: 14px;
+      border-radius: 4px;
+      box-shadow: inset 0 0 0 1px #949494;
+      font-size: 16px;
+      line-height: 44px;
+      white-space: nowrap;
+      color: #1e1e1e;
+    }
+    #gp-input.is-focus {
+      box-shadow: inset 0 0 0 2px var(--blue);
+    }
+    #gp-input .gp-ph {
+      color: #949494;
+    }
+    #gp-caret {
+      display: inline-block;
+      width: 0;
+      height: 20px;
+      border-left: 1.5px solid #1e1e1e;
+      vertical-align: -4px;
+    }
+    #gp-looks {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .gp-look {
+      border-radius: 6px;
+      padding: 3px;
+      box-shadow: inset 0 0 0 1px #dcdcde;
+    }
+    .gp-look.is-hover {
+      box-shadow: inset 0 0 0 2px #949494;
+    }
+    .gp-look.is-picked {
+      box-shadow: inset 0 0 0 2px var(--blue);
+    }
+    .gp-look-chip {
+      height: 58px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      font-weight: 600;
+    }
+    .gp-look-name {
+      padding: 5px 4px 3px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #1e1e1e;
+      white-space: nowrap;
+    }
+    #gp-live {
+      text-align: center;
+      padding-top: 26px;
+    }
+    #gp-live svg {
+      width: 56px;
+      height: 56px;
+      margin-bottom: 12px;
+    }
+    #gp-live h4 {
+      font-size: 20px;
+    }
+    #gp-live .gp-btn {
+      margin-bottom: 8px;
+    }
+    #gp-skip {
+      position: absolute;
+      left: 16px;
+      bottom: 16px;
+      font-size: 12px;
+      color: #757575;
+    }
+
+    /* Shows which part of the site the current step changes */
+    .gp-ring {
+      position: absolute;
+      border: 2px solid var(--blue);
+      border-radius: 4px;
+    }
+    .gp-tag {
+      position: absolute;
+      left: -2px;
+      top: 100%;
+      margin-top: 4px;
+      padding: 3px 8px;
+      border-radius: 3px;
+      background: var(--blue);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    #gp-ring-site .gp-tag {
+      left: auto;
+      right: 10px;
+      top: auto;
+      bottom: 10px;
+      margin: 0;
+    }
+    #gp-note {
+      position: absolute;
+      left: 96px;
+      top: 692px;
+      padding: 2px 10px;
+      border-radius: 4px;
+      background: #1e1e1e;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    #gp-pointer {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      z-index: 50;
+    }
+    #gp-pointer svg {
+      position: absolute;
+      overflow: visible;
+      left: -6px;
+      top: -4px;
+      width: 36px;
+      height: 36px;
+      filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="guided"
+    data-width="1920"
+    data-height="1080"
+    data-composition-variables='[{"id":"siteName","type":"string","label":"Site name typed in step 1","default":"Atlas &amp; Ink"},{"id":"siteDomain","type":"string","label":"Site address","default":"atlasandink.blog"}]'
+  >
+    <div id="gp-view" class="clip" data-start="0" data-duration="17" data-track-index="0">
+      <div id="gp-cam">
+        <div id="gp-stage" data-layout-ignore>
+          <!-- The real site editor: as it opens, then with each of the theme's looks -->
+          <iframe class="gp-screen" id="gp-s-edit" title="Site editor" src="assets/captured/site-editor/edit.html" tabindex="-1"></iframe>
+          <iframe class="gp-screen" id="gp-s-look-sunrise" title="Sunrise" src="assets/captured/site-editor/look-sunrise.html" tabindex="-1"></iframe>
+          <iframe class="gp-screen" id="gp-s-look-golden-hour" title="Golden Hour" src="assets/captured/site-editor/look-golden-hour.html" tabindex="-1"></iframe>
+          <iframe class="gp-screen" id="gp-s-look-blue-hour" title="Blue Hour" src="assets/captured/site-editor/look-blue-hour.html" tabindex="-1"></iframe>
+          <iframe class="gp-screen" id="gp-s-look-after-hours" title="After Hours" src="assets/captured/site-editor/look-after-hours.html" tabindex="-1"></iframe>
+
+          <!-- The new idea, drawn on top -->
+          <div id="gp-quiet"></div>
+          <div class="gp-ring" id="gp-ring-name"><span class="gp-tag">Your site name</span></div>
+          <div class="gp-ring" id="gp-ring-site"><span class="gp-tag">Live preview of your site</span></div>
+
+          <div id="gp-panel">
+            <div class="gp-eyebrow">Guided setup</div>
+            <h3>Make it yours</h3>
+            <div id="gp-steps">
+              <div class="gp-step" id="gp-st1">1 · Name</div>
+              <div class="gp-step" id="gp-st2">2 · Look</div>
+              <div class="gp-step" id="gp-st3">3 · Go live</div>
+            </div>
+            <div id="gp-body">
+              <div class="gp-pane" id="gp-p1">
+                <h4>What is your site called?</h4>
+                <p>It shows at the top of every page. You can change it any time.</p>
+                <div id="gp-input"><span id="gp-value"></span><span id="gp-caret"></span><span class="gp-ph" id="gp-ph">My site</span></div>
+                <div class="gp-btn is-primary is-wide" id="gp-next1">Next</div>
+              </div>
+              <div class="gp-pane" id="gp-p2">
+                <h4>Pick a look</h4>
+                <p>Colours and fonts change together. Point at one to try it on your site.</p>
+                <div id="gp-looks"></div>
+                <div class="gp-btn is-primary is-wide" id="gp-next2">Next</div>
+              </div>
+              <div class="gp-pane" id="gp-p3">
+                <h4>Ready to go live?</h4>
+                <p>Your name and look are saved to your site. Visitors see them straight away.</p>
+                <div class="gp-btn is-primary is-wide" id="gp-save">Save and go live</div>
+              </div>
+              <div class="gp-pane" id="gp-live">
+                <svg viewBox="0 0 56 56"><circle cx="28" cy="28" r="28" fill="#008a20" /><path d="M17 29l8 8 15-17" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                <h4>Your site is live</h4>
+                <p id="gp-domain">atlasandink.blog</p>
+                <div class="gp-btn is-primary is-wide" id="gp-viewsite">View site</div>
+                <div class="gp-btn is-outline is-wide">Write your first post</div>
+              </div>
+            </div>
+            <div id="gp-skip">Skip and show all the tools</div>
+          </div>
+
+          <div id="gp-scrim"></div>
+          <div id="gp-welcome">
+            <h2>Welcome to your site editor</h2>
+            <p>This is your whole site. Most people start by changing three things. Want a hand with them?</p>
+            <div class="gp-row">
+              <div class="gp-btn is-primary" id="gp-start">Start guided setup</div>
+              <div class="gp-btn is-plain">I'll explore on my own</div>
+            </div>
+          </div>
+          <div id="gp-note">Concept prototype, drawn over the real site editor</div>
+        </div>
+        <div id="gp-pointer" data-layout-ignore>
+          <svg viewBox="0 0 24 24"><path d="M4 2.5v17.2l4.6-4.3 2.9 6.6 2.9-1.3-2.9-6.4h6.4L4 2.5z" fill="#111" stroke="#fff" stroke-width="1.3" stroke-linejoin="round" /></svg>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const $ = (s) => document.querySelector(s);
+      const ZOOM = 1.5;
+
+      let hostVars = {};
+      document.querySelectorAll('[data-composition-id="guided"][data-variable-values]').forEach((h) => {
+        try { hostVars = JSON.parse(h.getAttribute("data-variable-values")); } catch (e) {}
+      });
+      const vars = Object.assign(
+        { siteName: "Atlas & Ink", siteDomain: "atlasandink.blog" },
+        hostVars,
+        (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {},
+      );
+      $("#gp-domain").textContent = vars.siteDomain;
+
+      /* ── What was copied from the real site editor ───────────────────────── */
+      const captured = (window.__captured && window.__captured["site-editor"]) || { states: [], data: { looks: [] } };
+      const marks = (captured.states[0] || {}).marks || {};
+      const looks = (captured.data && captured.data.looks) || [];
+      const oldName = "My WordPress Website";
+
+      // The look tiles are built from the theme's real looks and their real colours
+      looks.forEach((look, i) => {
+        const tile = document.createElement("div");
+        tile.className = "gp-look";
+        tile.id = "gp-look-" + i;
+        const chip = document.createElement("div");
+        chip.className = "gp-look-chip";
+        chip.style.background = look.background;
+        chip.style.color = look.text;
+        chip.textContent = "Aa";
+        const name = document.createElement("div");
+        name.className = "gp-look-name";
+        name.textContent = look.title;
+        tile.appendChild(chip);
+        tile.appendChild(name);
+        $("#gp-looks").appendChild(tile);
+      });
+
+      // Rings sit on the real places they point at
+      const place = (node, m, pad) => {
+        if (!m) return;
+        node.style.left = m.x - pad + "px";
+        node.style.top = m.y - pad + "px";
+        node.style.width = m.w + pad * 2 + "px";
+        node.style.height = m.h + pad * 2 + "px";
+      };
+      place($("#gp-ring-name"), marks.siteTitle, 7);
+      const ringName = $("#gp-ring-name");
+      const ringLeft = parseFloat(ringName.style.left) || 0;
+      place($("#gp-ring-site"), marks.canvas, -5);
+
+      const screens = {};
+      document.querySelectorAll(".gp-screen").forEach((f) => (screens[f.id.replace("gp-s-", "")] = f));
+      const page = (name) => {
+        try { return screens[name].contentDocument; } catch (e) { return null; }
+      };
+      const canvas = (name) => {
+        const d = page(name);
+        const f = d && d.querySelector("iframe");
+        try { return (f && f.contentDocument) || null; } catch (e) { return null; }
+      };
+      const label = (node, text) => {
+        if (node && node.textContent !== text) node.textContent = text;
+      };
+
+      /* ── Timing helpers ──────────────────────────────────────────────────── */
+      function keyTimes(text, from, to, seed) {
+        let s = seed;
+        const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+        const w = [];
+        for (let i = 0; i < text.length; i++) w.push((0.7 + rnd() * 0.6) * (text[i - 1] === " " ? 1.25 : 1));
+        const sum = w.reduce((a, b) => a + b, 0);
+        let acc = 0;
+        return w.map((k) => from + ((acc += k) / sum) * (to - from));
+      }
+      const typed = (keys, t) => {
+        let n = 0;
+        while (n < keys.length && keys[n] <= t) n++;
+        return n;
+      };
+      const blink = (t, lastKey) => t - lastKey < 0.45 || (t - lastKey) % 1.06 < 0.56;
+      const between = (t, a, b) => t >= a && t < b;
+      const on = (node, yes) => node.classList.toggle("gp-off", !yes);
+
+      // Where the new controls are, measured once before anything moves
+      const camBox = $("#gp-cam").getBoundingClientRect();
+      const k = 1920 / camBox.width;
+      const at = (sel, fx = 0.5, fy = 0.5) => {
+        const r = $(sel).getBoundingClientRect();
+        return { x: (r.left - camBox.left + r.width * fx) * k, y: (r.top - camBox.top + r.height * fy) * k };
+      };
+      const focus = (p, s) => ({
+        scale: s,
+        x: Math.min(0, Math.max(1920 * (1 - s), 960 - p.x * s)),
+        y: Math.min(0, Math.max(1080 * (1 - s), 540 - p.y * s)),
+      });
+      const wide = { scale: 1, x: 0, y: 0 };
+
+      let render = () => {};
+      const tl = gsap.timeline({ paused: true, onUpdate: () => render(tl.time()) });
+      const press = (time) =>
+        tl.fromTo("#gp-pointer", { scale: 1 }, { scale: 0.82, duration: 0.07, ease: "power2.in", yoyo: true, repeat: 1 }, time - 0.02);
+      const glide = (from, to, start, duration, ease = "power2.inOut") =>
+        tl.fromTo("#gp-pointer", { x: from.x, y: from.y }, { x: to.x, y: to.y, duration, ease }, start);
+      const camTo = (from, to, start, duration) =>
+        tl.fromTo("#gp-cam", from, { ...to, duration, ease: "power2.inOut" }, start);
+      const fade = (sel, from, to, start, duration = 0.3) =>
+        tl.fromTo(sel, from, { ...to, duration, ease: "power2.out", immediateRender: false }, start);
+
+      /* ── The story ───────────────────────────────────────────────────────── */
+      const T = {
+        welcome: 0.7, // the offer appears
+        clickStart: 2.7,
+        guide: 2.9, // guide slides in where the settings were
+        clickName: 4.3,
+        typeName: [4.6, 6.0],
+        clickNext1: 7.0, // step 2
+        hover: [7.9, 8.9, 9.9, 10.9], // trying looks on the real site
+        clickLook: 11.6,
+        clickNext2: 12.6, // step 3
+        clickSave: 13.7,
+        live: 14.3,
+        end: 17,
+      };
+      // Tiles are in a 2x2 grid in the order the theme lists them; go round and end on the first
+      const tour = [1, 3, 2, 0].filter((i) => i < looks.length);
+      const picked = tour[tour.length - 1];
+      const nameKeys = keyTimes(vars.siteName, T.typeName[0], T.typeName[1], 11);
+
+      const P = {
+        start: { x: 760, y: 840 },
+        begin: at("#gp-start", 0.6, 0.65),
+        input: at("#gp-input", 0.3, 0.6),
+        next1: at("#gp-next1", 0.55, 0.65),
+        tiles: looks.map((l, i) => at("#gp-look-" + i, 0.55, 0.5)),
+        next2: at("#gp-next2", 0.55, 0.65),
+        save: at("#gp-save", 0.55, 0.65),
+        rest: at("#gp-live", 0.5, 1.25),
+      };
+
+      render = (t) => {
+        const step = t < T.guide ? 0 : t < T.clickNext1 ? 1 : t < T.clickNext2 ? 2 : t < T.live ? 3 : 4;
+
+        // Which look the real site is wearing
+        let look = -1;
+        tour.forEach((i, n) => { if (t >= T.hover[n]) look = i; });
+        const now = look < 0 ? "edit" : looks[look].state;
+        for (const name in screens) screens[name].style.visibility = name === now ? "visible" : "hidden";
+        looks.forEach((l, i) => {
+          const done = t >= T.clickLook;
+          $("#gp-look-" + i).classList.toggle("is-hover", !done && i === look);
+          $("#gp-look-" + i).classList.toggle("is-picked", done && i === picked);
+        });
+
+        // The name, typed in the guide and appearing on the real site as it is typed
+        const n = typed(nameKeys, t);
+        const name = vars.siteName.slice(0, n);
+        label($("#gp-value"), name);
+        on($("#gp-ph"), n === 0);
+        // The ring follows the name as it gets shorter or longer
+        const live = (canvas("edit") || document).querySelector(".wp-block-site-title");
+        if (live && marks.siteTitle) ringName.style.width = Math.max(40, live.getBoundingClientRect().width) + 14 + "px";
+        on($("#gp-caret"), between(t, T.clickName, T.clickNext1) && blink(t, n ? nameKeys[n - 1] : T.clickName));
+        $("#gp-input").classList.toggle("is-focus", t >= T.clickName);
+        $("#gp-next1").classList.toggle("is-waiting", n < vars.siteName.length);
+        for (const s in screens) {
+          label((canvas(s) || document).querySelector(".wp-block-site-title a"), n ? name : oldName);
+          const bar = page(s) && page(s).querySelector("#wp-admin-bar-site-name > .ab-item");
+          label(bar, step === 4 ? vars.siteName : oldName);
+        }
+
+        // The guide's steps
+        [1, 2, 3].forEach((i) => {
+          $("#gp-st" + i).classList.toggle("is-on", step === i);
+          $("#gp-st" + i).classList.toggle("is-done", step > i);
+          on($("#gp-p" + i), step === i || (i === 1 && step === 0));
+        });
+        on($("#gp-live"), step === 4);
+        on($("#gp-skip"), step < 4);
+        const saving = between(t, T.clickSave + 0.1, T.live);
+        label($("#gp-save"), saving ? "Saving…" : "Save and go live");
+        $("#gp-save").classList.toggle("is-waiting", saving);
+        [["#gp-start", T.clickStart], ["#gp-next1", T.clickNext1], ["#gp-next2", T.clickNext2], ["#gp-save", T.clickSave]].forEach(([sel, c]) =>
+          $(sel).classList.toggle("is-down", between(t, c - 0.25, c + 0.15)),
+        );
+      };
+
+      // Starting positions
+      tl.set("#gp-cam", wide, 0);
+      tl.set("#gp-pointer", { x: P.start.x, y: P.start.y }, 0);
+      tl.set(["#gp-scrim", "#gp-welcome", "#gp-quiet", "#gp-ring-name", "#gp-ring-site"], { opacity: 0 }, 0);
+      tl.set("#gp-panel", { x: 290 }, 0);
+      tl.set("#gp-note", { opacity: 0 }, 0);
+
+      // The offer
+      fade("#gp-scrim", { opacity: 0 }, { opacity: 0.35 }, T.welcome, 0.35);
+      fade("#gp-welcome", { opacity: 0, y: 18 }, { opacity: 1, y: 0 }, T.welcome, 0.45);
+      fade("#gp-note", { opacity: 0 }, { opacity: 1 }, T.welcome + 0.3, 0.4);
+      fade("#gp-scrim", { opacity: 0.35 }, { opacity: 0 }, T.clickStart + 0.12, 0.25);
+      fade("#gp-welcome", { opacity: 1, y: 0 }, { opacity: 0, y: -10 }, T.clickStart + 0.12, 0.2);
+
+      // The guide
+      fade("#gp-panel", { x: 290 }, { x: 0 }, T.guide, 0.4);
+      fade("#gp-quiet", { opacity: 0 }, { opacity: 0.72 }, T.guide, 0.4);
+      fade("#gp-ring-name", { opacity: 0 }, { opacity: 1 }, T.guide + 0.35, 0.3);
+      fade("#gp-ring-name", { opacity: 1 }, { opacity: 0 }, T.clickNext1, 0.2);
+      fade("#gp-ring-site", { opacity: 0 }, { opacity: 1 }, T.clickNext1 + 0.15, 0.3);
+      fade("#gp-ring-site", { opacity: 1 }, { opacity: 0 }, T.clickNext2, 0.2);
+
+      // Pointer
+      glide(P.start, P.begin, T.welcome + 0.8, T.clickStart - T.welcome - 0.95);
+      press(T.clickStart);
+      glide(P.begin, P.input, T.guide + 0.5, T.clickName - T.guide - 0.62);
+      press(T.clickName);
+      glide(P.input, P.next1, T.typeName[1] + 0.25, T.clickNext1 - T.typeName[1] - 0.37);
+      press(T.clickNext1);
+      let from = P.next1;
+      tour.forEach((i, n) => {
+        glide(from, P.tiles[i], T.hover[n] - 0.5, 0.52);
+        from = P.tiles[i];
+      });
+      press(T.clickLook);
+      glide(from, P.next2, T.clickLook + 0.35, T.clickNext2 - T.clickLook - 0.47);
+      press(T.clickNext2);
+      glide(P.next2, P.save, T.clickNext2 + 0.4, T.clickSave - T.clickNext2 - 0.52);
+      press(T.clickSave);
+      glide(P.save, P.rest, T.live + 0.5, 0.8);
+
+      // Camera: in on the offer, then wide so the site and the guide are both in view
+      const offer = focus({ x: 960, y: 500 }, 1.14);
+      camTo(wide, offer, T.welcome + 0.1, 1.2);
+      camTo(offer, wide, T.clickStart + 0.1, 0.8);
+
+      tl.to({}, { duration: 0.01 }, T.end - 0.01);
+      render(0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["guided"] = tl;
+    })();
+  </script>
+</template>

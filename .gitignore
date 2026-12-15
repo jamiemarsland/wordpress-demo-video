@@ -1,0 +1,7 @@
+node_modules/
+.hyperframes/
+.previous/
+.DS_Store
+*.mp4
+# Screens are copied again each time a demo is made
+**/assets/captured/

@@ -1,0 +1,583 @@
+<template>
+  <!-- The WordPress post editor, played from screens copied out of a real running WordPress
+       (see capture/). Nothing here redraws WordPress: each screen is the editor's own markup and styles.
+       This file only decides which screen shows when, types the text, and moves the pointer and camera. -->
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      background: #fff;
+      overflow: hidden;
+    }
+    #rs-view {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    #rs-cam {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1920px;
+      height: 1080px;
+      transform-origin: 0 0;
+    }
+    /* Screens were copied at 1280x720 and are shown at 150%, like a zoomed browser. */
+    #rs-stage {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1280px;
+      height: 720px;
+      zoom: 1.5;
+      isolation: isolate;
+      overflow: hidden;
+      background: #fff;
+    }
+    .rs-screen {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1280px;
+      height: 720px;
+      border: 0;
+      visibility: hidden;
+    }
+    /* ── The polish layer: brand background, framed window, cards, captions, click ripples ── */
+    #rs-bg {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(140deg, var(--brand) 0%, var(--brand-deep) 100%);
+    }
+    /* The editor window sits at 83% on the background, above the caption strip; the camera zooms the whole frame */
+    #rs-frame {
+      position: absolute;
+      left: 163px;
+      top: 30px;
+      width: 1920px;
+      height: 1080px;
+      zoom: 0.83;
+    }
+    /* The caption's own strip: the background again, over the camera, so a zoomed window never runs under the caption */
+    #rs-band {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(140deg, var(--brand) 0%, var(--brand-deep) 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 934px, #000 966px);
+      mask-image: linear-gradient(to bottom, transparent 934px, #000 966px);
+    }
+    #rs-window {
+      position: absolute;
+      inset: 0;
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 44px 110px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.12);
+      background: #fff;
+    }
+    .rs-card {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 22px;
+      color: #fff;
+      font-family: Inter, sans-serif;
+      text-align: center;
+    }
+    .rs-card img {
+      width: 132px;
+      height: 132px;
+    }
+    .rs-card h1 {
+      margin: 14px 0 0;
+      font-size: 84px;
+      line-height: 1.05;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      max-width: 1500px;
+    }
+    .rs-card p {
+      margin: 0;
+      font-size: 36px;
+      font-weight: 500;
+      opacity: 0.85;
+    }
+    /* Step caption: a solid pill in its own strip under the window, readable at any zoom */
+    #rs-caption {
+      position: absolute;
+      left: 0;
+      top: 984px;
+      width: 1920px;
+      display: flex;
+      justify-content: center;
+    }
+    #rs-caption span {
+      padding: 12px 30px;
+      border-radius: 999px;
+      background: #10152e;
+      color: #fff;
+      font-family: Inter, sans-serif;
+      font-size: 34px;
+      font-weight: 600;
+      line-height: 1.2;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+    #rs-ripple {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      z-index: 49;
+    }
+    #rs-ripple span {
+      position: absolute;
+      left: -46px;
+      top: -46px;
+      width: 92px;
+      height: 92px;
+      border-radius: 50%;
+      background: var(--brand);
+      opacity: 0.5;
+    }
+    #rs-pointer {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      z-index: 50;
+    }
+    #rs-pointer svg {
+      position: absolute;
+      overflow: visible;
+    }
+    #rs-arrow {
+      left: -6px;
+      top: -4px;
+      width: 36px;
+      height: 36px;
+      filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+    }
+    #rs-ibeam {
+      left: -12px;
+      top: -18px;
+      width: 24px;
+      height: 36px;
+      display: none;
+    }
+    /* The left-right cursor shown over a resize handle: cursor("resize") */
+    #rs-resize {
+      left: -18px;
+      top: -18px;
+      width: 36px;
+      height: 36px;
+      display: none;
+      filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="editor"
+    data-width="1920"
+    data-height="1080"
+    data-composition-variables='[{"id":"brandColor","type":"color","label":"Brand colour","default":"#3858e9"},{"id":"brandDeep","type":"color","label":"Brand colour, darker end of the background","default":"#1a2f9e"},{"id":"videoTitle","type":"string","label":"Opening title","default":"Write and publish a post"},{"id":"videoKicker","type":"string","label":"Line under the opening title","default":"WordPress in 15 seconds"},{"id":"endTitle","type":"string","label":"Closing line","default":"Your turn."},{"id":"endLink","type":"string","label":"Closing link","default":"wordpress.com"},{"id":"postTitle","type":"string","label":"Post title","default":"Notes from a week in Lisbon"},{"id":"postBody","type":"string","label":"First paragraph","default":"We landed with no plan beyond good coffee and a long walk. By Friday, Lisbon had rearranged our idea of a holiday."}]'
+  >
+    <div id="rs-view" class="clip" data-start="0" data-duration="19" data-track-index="0">
+      <div id="rs-bg"></div>
+      <div id="rs-cam">
+       <div id="rs-frame" data-layout-ignore>
+        <div id="rs-window">
+        <div id="rs-stage" data-layout-ignore>
+          <iframe class="rs-screen" id="rs-empty" title="Empty post" src="assets/captured/publish/empty.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-title" title="Title typed" src="assets/captured/publish/title.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-paragraph-empty" title="New paragraph" src="assets/captured/publish/paragraph-empty.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-paragraph" title="Paragraph typed" src="assets/captured/publish/paragraph.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-published" title="Published" src="assets/captured/publish/published.html" tabindex="-1"></iframe>
+        </div>
+        </div>
+        <div id="rs-ripple"><span></span></div>
+        <div id="rs-pointer" data-layout-ignore>
+          <svg id="rs-arrow" viewBox="0 0 24 24"><path d="M4 2.5v17.2l4.6-4.3 2.9 6.6 2.9-1.3-2.9-6.4h6.4L4 2.5z" fill="#111" stroke="#fff" stroke-width="1.3" stroke-linejoin="round" /></svg>
+          <svg id="rs-ibeam" viewBox="0 0 16 24"><path d="M4 2c2 0 4 .6 4 3v14c0 2.4-2 3-4 3M12 2c-2 0-4 .6-4 3v14c0 2.4 2 3 4 3M6 12h4" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" /><path d="M4 2c2 0 4 .6 4 3v14c0 2.4-2 3-4 3M12 2c-2 0-4 .6-4 3v14c0 2.4 2 3 4 3M6 12h4" fill="none" stroke="#111" stroke-width="1.4" stroke-linecap="round" /></svg>
+          <svg id="rs-resize" viewBox="0 0 24 24"><path d="M1.5 12l5-5v3.6h3.9V5h3.2v5.6h3.9V7l5 5-5 5v-3.6h-3.9V19h-3.2v-5.6H6.5V17z" fill="#111" stroke="#fff" stroke-width="1.2" stroke-linejoin="round" /></svg>
+        </div>
+       </div>
+      </div>
+      <div id="rs-band" data-layout-ignore></div>
+      <div id="rs-caption" data-layout-ignore><span id="rs-caption-text"></span></div>
+      <div class="rs-card" id="rs-intro">
+        <img src="assets/brand/logo.svg" alt="" />
+        <h1 id="rs-intro-title">Write and publish a post</h1>
+        <p id="rs-intro-kicker">WordPress in 15 seconds</p>
+      </div>
+      <div class="rs-card" id="rs-outro">
+        <img src="assets/brand/logo.svg" alt="" />
+        <h1 id="rs-outro-title">Your turn.</h1>
+        <p id="rs-outro-link">wordpress.com</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const $ = (s) => document.querySelector(s);
+      const ZOOM = 1.5;
+
+      /* ── Copy ────────────────────────────────────────────────────────────── */
+      let hostVars = {};
+      document.querySelectorAll('[data-composition-id="editor"][data-variable-values]').forEach((h) => {
+        try { hostVars = JSON.parse(h.getAttribute("data-variable-values")); } catch (e) {}
+      });
+      const vars = Object.assign(
+        {
+          brandColor: "#3858e9",
+          brandDeep: "#1a2f9e",
+          videoTitle: "Write and publish a post",
+          videoKicker: "WordPress in 15 seconds",
+          endTitle: "Your turn.",
+          endLink: "wordpress.com",
+          postTitle: "Notes from a week in Lisbon",
+          postBody: "We landed with no plan beyond good coffee and a long walk. By Friday, Lisbon had rearranged our idea of a holiday.",
+        },
+        hostVars,
+        (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {},
+      );
+
+      // Branding: colours and words come from the variables, the logo from assets/brand/logo.svg
+      $("#rs-view").style.setProperty("--brand", vars.brandColor);
+      $("#rs-view").style.setProperty("--brand-deep", vars.brandDeep);
+      $("#rs-intro-title").textContent = vars.videoTitle;
+      $("#rs-intro-kicker").textContent = vars.videoKicker;
+      $("#rs-outro-title").textContent = vars.endTitle;
+      $("#rs-outro-link").textContent = vars.endLink;
+
+      /* ── The copied screens ──────────────────────────────────────────────── */
+      const captured = (window.__captured && window.__captured.publish) || { states: [] };
+      const marks = {};
+      captured.states.forEach((s) => (marks[s.name] = s.marks));
+      // A named place on a copied screen, as a point the pointer can go to
+      const at = (state, key, fx = 0.5, fy = 0.5) => {
+        const m = (marks[state] || {})[key] || { x: 640, y: 360, w: 0, h: 0 };
+        return { x: (m.x + m.w * fx) * ZOOM, y: (m.y + m.h * fy) * ZOOM };
+      };
+
+      // Each screen is a page of its own; the writing area is a page inside that
+      const screens = {};
+      document.querySelectorAll(".rs-screen").forEach((f) => (screens[f.id.replace("rs-", "")] = f));
+      const page = (name) => {
+        try { return screens[name].contentDocument; } catch (e) { return null; }
+      };
+      const canvas = (name) => {
+        const d = page(name);
+        const f = d && (d.querySelector('iframe[name="editor-canvas"]') || d.querySelector("iframe"));
+        try { return (f && f.contentDocument) || null; } catch (e) { return null; }
+      };
+      const find = (doc, sel) => (doc ? doc.querySelector(sel) : null);
+
+      // Put text into a copied element, with a caret after it
+      const write = (node, text, caretOn) => {
+        if (!node) return;
+        // A form field (a search box, a price): the text is its value, and the caret is drawn over it
+        if (node.tagName === "INPUT" || node.tagName === "TEXTAREA") {
+          const doc = node.ownerDocument, win = doc.defaultView;
+          if (node.value !== text) { node.value = text; node.setAttribute("value", text); }
+          if (!node.__c) {
+            node.__c = doc.createElement("span");
+            node.__c.style.cssText = "position:fixed;width:0;border-left:1.5px solid currentColor;z-index:2147483647;pointer-events:none;";
+            doc.body.appendChild(node.__c);
+            node.__m = doc.createElement("canvas").getContext("2d");
+          }
+          const cs = win.getComputedStyle(node), r = node.getBoundingClientRect();
+          node.__m.font = cs.font;
+          const size = parseFloat(cs.fontSize) || 14, pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.borderLeftWidth) || 0);
+          const spacing = parseFloat(cs.letterSpacing) || 0;
+          const shown = node.type === "password" ? "•".repeat(text.length) : text;
+          const width = Math.min(node.__m.measureText(shown).width + spacing * shown.length, node.clientWidth - 2 * (parseFloat(cs.paddingLeft) || 0));
+          const top = node.tagName === "TEXTAREA" ? r.top + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0) : r.top + (r.height - size * 1.2) / 2;
+          Object.assign(node.__c.style, { left: r.left + pad + Math.max(0, width) + "px", top: top + "px", height: size * 1.2 + "px", color: cs.color, visibility: caretOn ? "visible" : "hidden" });
+          return;
+        }
+        if (!node.__t) {
+          const doc = node.ownerDocument;
+          node.textContent = "";
+          node.__t = doc.createTextNode("");
+          node.__c = doc.createElement("span");
+          node.__c.style.cssText = "display:inline-block;width:0;height:1.05em;vertical-align:text-bottom;border-left:1.5px solid currentColor;margin-right:-1.5px;";
+          node.appendChild(node.__t);
+          node.appendChild(node.__c);
+        }
+        if (node.__t.data !== text) node.__t.data = text;
+        node.__c.style.visibility = caretOn ? "visible" : "hidden";
+      };
+      const label = (node, text) => {
+        if (node && node.textContent !== text) node.textContent = text;
+      };
+
+      /* ── Timing helpers ──────────────────────────────────────────────────── */
+      // Human-looking key timings, seeded so every render is identical
+      function keyTimes(text, from, to, seed) {
+        let s = seed;
+        const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+        const w = [];
+        for (let i = 0; i < text.length; i++) {
+          let k = 0.7 + rnd() * 0.6;
+          const prev = text[i - 1];
+          if (prev === " ") k *= 1.25;
+          if (prev === "." || prev === ",") k *= 2.2;
+          w.push(k);
+        }
+        const sum = w.reduce((a, b) => a + b, 0);
+        let acc = 0;
+        return w.map((k) => from + ((acc += k) / sum) * (to - from));
+      }
+      const typed = (keys, t) => {
+        let n = 0;
+        while (n < keys.length && keys[n] <= t) n++;
+        return n;
+      };
+      const blink = (t, lastKey) => t - lastKey < 0.45 || (t - lastKey) % 1.06 < 0.56;
+      const between = (t, a, b) => t >= a && t < b;
+      // The window is drawn at 83% on the background; points on it are given in its own 1920x1080 space
+      const FRAME = { x: 163, y: 30, k: 0.83 };
+      const onFrame = (p) => ({ x: FRAME.x + p.x * FRAME.k, y: FRAME.y + p.y * FRAME.k });
+      // The bottom of the picture belongs to the step caption (#rs-band): the window is only seen above this line
+      const SEEN = 940;
+      // Camera position that centres point p (on the window) in the seen area at zoom s, without showing past the frame
+      const focus = (p, s) => {
+        const c = onFrame(p);
+        return {
+          scale: s,
+          x: Math.min(0, Math.max(1920 * (1 - s), 960 - c.x * s)),
+          y: Math.min(0, Math.max(SEEN * (1 - s), SEEN / 2 - c.y * s)),
+        };
+      };
+      const wide = { scale: 1, x: 0, y: 0 };
+
+      let render = () => {};
+      const tl = gsap.timeline({ paused: true, onUpdate: () => render(tl.time()) });
+      // A click: the pointer dips and a ripple spreads from where it pressed
+      const press = (time, p) => {
+        tl.fromTo("#rs-pointer", { scale: 1 }, { scale: 0.82, duration: 0.07, ease: "power2.in", yoyo: true, repeat: 1 }, time - 0.02);
+        if (!p) return;
+        tl.set("#rs-ripple", { x: p.x, y: p.y }, time);
+        tl.fromTo("#rs-ripple", { scale: 0.25, opacity: 1 }, { scale: 1.5, opacity: 0, duration: 0.5, ease: "power2.out", immediateRender: false }, time);
+      };
+      // Which pointer is drawn: cursor("arrow"), cursor("text") over writing, cursor("resize") over a resize handle
+      const cursor = (name) => {
+        $("#rs-arrow").style.display = name === "arrow" ? "block" : "none";
+        $("#rs-ibeam").style.display = name === "text" ? "block" : "none";
+        $("#rs-resize").style.display = name === "resize" ? "block" : "none";
+      };
+
+      /* ── Dragging and resizing (see "Dragging and resizing" in SKILL.md) ───── */
+      // Press and hold: a ripple where the button goes down, and the pointer stays dipped until it is let go.
+      // Move the pointer between `down` and `up` with glide().
+      const hold = (down, up, p) => {
+        tl.set("#rs-ripple", { x: p.x, y: p.y }, down);
+        tl.fromTo("#rs-ripple", { scale: 0.25, opacity: 1 }, { scale: 1.5, opacity: 0, duration: 0.5, ease: "power2.out", immediateRender: false }, down);
+        tl.fromTo("#rs-pointer", { scale: 1 }, { scale: 0.82, duration: 0.08, ease: "power2.in", immediateRender: false }, down - 0.02);
+        tl.fromTo("#rs-pointer", { scale: 0.82 }, { scale: 1, duration: 0.1, ease: "power2.out", immediateRender: false }, up);
+      };
+      // A point the flow measured on the live screen, as a place the pointer can go to
+      const S = (p) => ({ x: p.x * ZOOM, y: p.y * ZOOM });
+      // Where the pointer is right now, in the live screen's own pixels (the numbers a flow measures in)
+      const pointerAt = () => ({ x: Number(gsap.getProperty("#rs-pointer", "x")) / ZOOM, y: Number(gsap.getProperty("#rs-pointer", "y")) / ZOOM });
+      // How far along a recorded drag the pointer is, in the flow's own steps (0 to the last step).
+      // `d` is what the flow's drag() returned.
+      const dragStep = (d) => {
+        const p = pointerAt();
+        const dx = d.to.x - d.from.x, dy = d.to.y - d.from.y;
+        const k = ((p.x - d.from.x) * dx + (p.y - d.from.y) * dy) / (dx * dx + dy * dy || 1);
+        return Math.max(0, Math.min(1, k)) * (d.steps.length - 1);
+      };
+      // A number the flow measured during the drag (a width, a position), at this point along it
+      const measured = (d, key, step) => {
+        const a = d.steps[Math.floor(step)], b = d.steps[Math.min(d.steps.length - 1, Math.floor(step) + 1)];
+        return a[key] + (b[key] - a[key]) * (step - Math.floor(step));
+      };
+      // Which of the copies taken during the drag is showing at this point along it (null before the first)
+      const dragScreen = (d, step) => {
+        let name = null;
+        for (const s of d.snaps) if (step >= s.step - 0.001) name = s.name;
+        return name;
+      };
+      // A copy has no mouse over it and no keyboard focus, so anything WordPress only shows on :hover, :focus or
+      // :active is missing from it. wear(node, "hover") gives a copied element that look, from WordPress's own rules;
+      // wear(node, "hover", false) takes it off. `also` is extra CSS for the rare rule that still needs a nudge.
+      const wear = (node, state, on = true, also = "") => {
+        if (!node) return;
+        const doc = node.ownerDocument;
+        doc.__worn = doc.__worn || {};
+        if (!doc.__worn[state]) {
+          const has = new RegExp(":" + state + "(?![-\\w])");
+          const all = new RegExp(":" + state + "(?![-\\w])", "g");
+          const walk = (rules) => {
+            let css = "";
+            for (const r of rules) {
+              if (r.selectorText) { if (has.test(r.selectorText)) css += r.cssText.replace(all, ".rs-" + state) + "\n"; }
+              else if (r.cssRules && r.cssRules.length) { const inner = walk(r.cssRules); if (inner) css += r.cssText.slice(0, r.cssText.indexOf("{") + 1) + inner + "}\n"; }
+            }
+            return css;
+          };
+          let css = "";
+          for (const sheet of doc.styleSheets) { try { css += walk(sheet.cssRules); } catch (e) {} }
+          if (!css) return; // styles not loaded yet: try again on the next frame
+          doc.__worn[state] = doc.createElement("style");
+          doc.__worn[state].textContent = css + also;
+          doc.head.appendChild(doc.__worn[state]);
+        }
+        node.classList.toggle("rs-" + state, on);
+      };
+
+      // Zoom in on a point for a while, then come back out
+      const zoomOn = (p, s, start, end, ease = 0.8) => {
+        camTo(wide, focus(p, s), start, ease);
+        camTo(focus(p, s), wide, end, ease);
+      };
+      const fade = (sel, from, to, start, duration = 0.4) =>
+        tl.fromTo(sel, from, { ...to, duration, ease: "power2.out", immediateRender: false }, start);
+      const glide = (from, to, start, duration, ease = "power2.inOut") =>
+        tl.fromTo("#rs-pointer", { x: from.x, y: from.y }, { x: to.x, y: to.y, duration, ease }, start);
+      const camTo = (from, to, start, duration) =>
+        tl.fromTo("#rs-cam", from, { ...to, duration, ease: "power2.inOut" }, start);
+      tl.set("#rs-cam", wide, 0);
+      tl.set("#rs-ripple", { opacity: 0 }, 0);
+
+      /* ── The demo: write a post and publish it ───────────────────────────── */
+      const INTRO = 1.9; // opening card
+      const T = {
+        toTitle: 0.5,
+        clickTitle: 1.25,
+        typeTitle: [1.55, 3.45],
+        enter: 3.8, // Return: a new paragraph
+        typeBody: [4.2, 8.2],
+        toPublish: 8.55,
+        clickPublish: 9.45, // one click: the button shows busy
+        published: 10.15, // the "published" notice comes up
+        pullBack: 12.4,
+        outro: 14.4, // closing card
+        end: 17.1,
+      };
+      for (const key in T) T[key] = Array.isArray(T[key]) ? T[key].map((v) => v + INTRO) : T[key] + INTRO;
+      // Step captions under the window: [text, from, to]
+      const captions = [
+        ["Give your post a title", T.clickTitle - 0.4, T.enter],
+        ["Write", T.enter + 0.15, T.toPublish],
+        ["Publish", T.toPublish + 0.15, T.published],
+        ["Your post is live", T.published + 0.15, T.outro - 0.2],
+      ];
+      const titleKeys = keyTimes(vars.postTitle, T.typeTitle[0], T.typeTitle[1], 7);
+      const bodyKeys = keyTimes(vars.postBody, T.typeBody[0], T.typeBody[1], 21);
+      const P = {
+        start: { x: 1010, y: 720 },
+        title: at("empty", "title", 0.16, 0.55),
+        body: at("paragraph", "paragraph", 0.5, 1.5),
+        publish: at("paragraph", "publish", 0.62, 0.7),
+        notice: at("published", "notice", 0.5, 0.5),
+        rest: at("published", "notice", 0.62, -1.6),
+      };
+      const TITLE = ".editor-post-title";
+      const PARA = "p.wp-block-paragraph";
+      const BAR = ".editor-document-bar__post-title";
+      const CARD = ".editor-post-card-panel__title-name";
+      const BUSY = "Publishing…";
+      const PUBLISH = ".editor-header__settings .editor-post-publish-button__button";
+
+      // The Slug row in the Post sidebar follows the title as it is typed, as it does in WordPress.
+      // Found by its value (lowercase words joined by hyphens), so it works in any language.
+      const slugOf = (words) => words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      const slugField = (doc) => {
+        if (!doc) return null;
+        // Looked up until found: the first frames can ask before the copied screen has finished loading
+        if (!doc.__slug) doc.__slug = [...doc.querySelectorAll(".dataforms-layouts-panel__field-control")].find((n) => /^[a-z0-9]+(-[a-z0-9]+)+$/.test(n.textContent.trim())) || null;
+        return doc.__slug;
+      };
+
+      render = (t) => {
+        const nT = typed(titleKeys, t);
+        const nB = typed(bodyKeys, t);
+        const title = vars.postTitle.slice(0, nT);
+
+        // Which copied screen is showing
+        let now = "empty";
+        if (nT > 0) now = "title";
+        if (t >= T.enter) now = nB > 0 ? "paragraph" : "paragraph-empty";
+        if (t >= T.published) now = "published";
+        for (const name in screens) screens[name].style.visibility = name === now ? "visible" : "hidden";
+
+        // Typing, on the screens where it happens
+        write(find(canvas("title"), TITLE), title, blink(t, nT ? titleKeys[nT - 1] : T.clickTitle));
+        label(find(page("title"), BAR), title);
+        label(find(page("title"), CARD), title);
+        label(slugField(page("title")), slugOf(title));
+        write(find(canvas("paragraph"), PARA), vars.postBody.slice(0, nB), t < T.clickPublish && blink(t, nB ? bodyKeys[nB - 1] : T.enter));
+        for (const name of ["paragraph-empty", "paragraph", "published"]) {
+          label(find(canvas(name), TITLE), vars.postTitle);
+          label(find(page(name), BAR), vars.postTitle);
+          if (name !== "paragraph") label(find(canvas(name), PARA + '[data-empty="false"]'), vars.postBody);
+        }
+
+        // The Publish button shows busy while the post goes out
+        const button = find(page("paragraph"), PUBLISH);
+        if (button) {
+          if (button.__words === undefined) button.__words = button.textContent;
+          const busy = t >= T.clickPublish + 0.1;
+          button.classList.toggle("is-busy", busy);
+          label(button, busy ? BUSY : button.__words);
+        }
+
+        // Step caption
+        let text = "";
+        let alpha = 0;
+        for (const [words, a, b] of captions) {
+          if (t >= a && t < b) {
+            text = words;
+            alpha = Math.min(1, (t - a) / 0.25, (b - t) / 0.25);
+          }
+        }
+        label($("#rs-caption-text"), text || " ");
+        $("#rs-caption").style.opacity = String(Math.max(0, alpha));
+
+        const overText = between(t, T.toTitle + 0.35, T.toPublish + 0.25);
+        cursor(overText ? "text" : "arrow");
+      };
+
+      // Pointer
+      tl.set("#rs-pointer", { x: P.start.x, y: P.start.y }, 0);
+      glide(P.start, P.title, T.toTitle, T.clickTitle - T.toTitle - 0.1);
+      press(T.clickTitle, P.title);
+      glide(P.title, P.body, T.typeTitle[0] + 0.4, 0.9);
+      glide(P.body, P.publish, T.toPublish, T.clickPublish - T.toPublish - 0.12, "power3.inOut");
+      press(T.clickPublish, P.publish);
+      glide(P.publish, P.rest, T.published + 0.5, 0.9);
+
+      // Opening card, then the window arrives
+      tl.set("#rs-intro", { opacity: 1 }, 0);
+      tl.set("#rs-outro", { opacity: 0 }, 0);
+      tl.set("#rs-window", { opacity: 0, scale: 0.94 }, 0);
+      fade("#rs-intro", { opacity: 1, y: 0 }, { opacity: 0, y: -24 }, INTRO - 0.55, 0.4);
+      fade("#rs-window", { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1 }, INTRO - 0.4, 0.6);
+      tl.set("#rs-pointer", { opacity: 0 }, 0);
+      fade("#rs-pointer", { opacity: 0 }, { opacity: 1 }, INTRO, 0.3);
+
+      // Camera: in on the writing, out for the reach to Publish, in on the "published" notice, out to finish
+      const writingAt = { x: P.title.x + 330, y: P.title.y + 110 };
+      zoomOn(writingAt, 1.5, T.clickTitle + 0.1, T.toPublish - 0.2, 1.1);
+      zoomOn(P.notice, 1.38, T.clickPublish + 0.3, T.pullBack, 0.9);
+
+      // Closing card
+      fade("#rs-window", { opacity: 1, scale: 1 }, { opacity: 0, scale: 0.94 }, T.outro, 0.45);
+      fade("#rs-pointer", { opacity: 1 }, { opacity: 0 }, T.outro, 0.3);
+      fade("#rs-outro", { opacity: 0, y: 24 }, { opacity: 1, y: 0 }, T.outro + 0.3, 0.5);
+
+      tl.to({}, { duration: 0.01 }, T.end - 0.01);
+      render(0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["editor"] = tl;
+    })();
+  </script>
+</template>

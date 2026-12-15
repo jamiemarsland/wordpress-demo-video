@@ -1,0 +1,464 @@
+<template>
+  <!-- The WordPress post editor, played from screens copied out of a real running WordPress
+       (see capture/). Nothing here redraws WordPress: each screen is the editor's own markup and styles.
+       This file only decides which screen shows when, types the text, and moves the pointer and camera. -->
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      background: #fff;
+      overflow: hidden;
+    }
+    #rs-view {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    #rs-cam {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1920px;
+      height: 1080px;
+      transform-origin: 0 0;
+    }
+    /* Screens were copied at 1280x720 and are shown at 150%, like a zoomed browser. */
+    #rs-stage {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1280px;
+      height: 720px;
+      zoom: 1.5;
+      isolation: isolate;
+      overflow: hidden;
+      background: #fff;
+    }
+    .rs-screen {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1280px;
+      height: 720px;
+      border: 0;
+      visibility: hidden;
+    }
+    /* ── The polish layer: brand background, framed window, cards, captions, click ripples ── */
+    #rs-bg {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(140deg, var(--brand) 0%, var(--brand-deep) 100%);
+    }
+    /* The editor window sits at 83% on the background, above the caption strip; the camera zooms the whole frame */
+    #rs-frame {
+      position: absolute;
+      left: 163px;
+      top: 30px;
+      width: 1920px;
+      height: 1080px;
+      zoom: 0.83;
+    }
+    /* The caption's own strip: the background again, over the camera, so a zoomed window never runs under the caption */
+    #rs-band {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(140deg, var(--brand) 0%, var(--brand-deep) 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 934px, #000 966px);
+      mask-image: linear-gradient(to bottom, transparent 934px, #000 966px);
+    }
+    #rs-window {
+      position: absolute;
+      inset: 0;
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 44px 110px rgba(0, 0, 0, 0.38), 0 0 0 1px rgba(255, 255, 255, 0.12);
+      background: #fff;
+    }
+    .rs-card {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 22px;
+      color: #fff;
+      font-family: Inter, sans-serif;
+      text-align: center;
+    }
+    .rs-card img {
+      width: 132px;
+      height: 132px;
+    }
+    .rs-card h1 {
+      margin: 14px 0 0;
+      font-size: 84px;
+      line-height: 1.05;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      max-width: 1500px;
+    }
+    .rs-card p {
+      margin: 0;
+      font-size: 36px;
+      font-weight: 500;
+      opacity: 0.85;
+    }
+    /* Step caption: a solid pill in its own strip under the window, readable at any zoom */
+    #rs-caption {
+      position: absolute;
+      left: 0;
+      top: 984px;
+      width: 1920px;
+      display: flex;
+      justify-content: center;
+    }
+    #rs-caption span {
+      padding: 12px 30px;
+      border-radius: 999px;
+      background: #10152e;
+      color: #fff;
+      font-family: Inter, sans-serif;
+      font-size: 34px;
+      font-weight: 600;
+      line-height: 1.2;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+    #rs-ripple {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      z-index: 49;
+    }
+    #rs-ripple span {
+      position: absolute;
+      left: -46px;
+      top: -46px;
+      width: 92px;
+      height: 92px;
+      border-radius: 50%;
+      background: var(--brand);
+      opacity: 0.5;
+    }
+    #rs-pointer {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 0;
+      height: 0;
+      z-index: 50;
+    }
+    #rs-pointer svg {
+      position: absolute;
+      overflow: visible;
+    }
+    #rs-arrow {
+      left: -6px;
+      top: -4px;
+      width: 36px;
+      height: 36px;
+      filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
+    }
+    #rs-ibeam {
+      left: -12px;
+      top: -18px;
+      width: 24px;
+      height: 36px;
+      display: none;
+    }
+  </style>
+
+  <div
+    id="root"
+    data-composition-id="editor"
+    data-width="1920"
+    data-height="1080"
+    data-composition-variables='[{"id": "brandColor", "type": "color", "label": "Brand colour", "default": "#3858e9"}, {"id": "brandDeep", "type": "color", "label": "Brand colour, darker end of the background", "default": "#1a2f9e"}, {"id": "videoTitle", "type": "string", "label": "Opening title", "default": "Add a site in WordPress Studio"}, {"id": "videoKicker", "type": "string", "label": "Line under the opening title", "default": "A local WordPress site in seconds"}, {"id": "endTitle", "type": "string", "label": "Closing line", "default": "Your turn."}, {"id": "endLink", "type": "string", "label": "Closing link", "default": "developer.wordpress.com/studio"}, {"id": "siteName", "type": "string", "label": "Site name", "default": "Atlas & Ink"}]'
+  >
+    <div id="rs-view" class="clip" data-start="0" data-duration="18" data-track-index="0">
+      <div id="rs-bg"></div>
+      <div id="rs-cam">
+       <div id="rs-frame" data-layout-ignore>
+        <div id="rs-window">
+        <div id="rs-stage" data-layout-ignore>
+          <iframe class="rs-screen" id="rs-empty" title="Studio with no sites" src="assets/captured/studio-add-site/empty.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-picker" title="Choose a starting point" src="assets/captured/studio-add-site/picker.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-form" title="Add site form" src="assets/captured/studio-add-site/form.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-named" title="Site named" src="assets/captured/studio-add-site/named.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-creating" title="Creating the site" src="assets/captured/studio-add-site/creating.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-ready" title="Site running" src="assets/captured/studio-add-site/ready.html" tabindex="-1"></iframe>
+        </div>
+        </div>
+        <div id="rs-ripple"><span></span></div>
+        <div id="rs-pointer" data-layout-ignore>
+          <svg id="rs-arrow" viewBox="0 0 24 24"><path d="M4 2.5v17.2l4.6-4.3 2.9 6.6 2.9-1.3-2.9-6.4h6.4L4 2.5z" fill="#111" stroke="#fff" stroke-width="1.3" stroke-linejoin="round" /></svg>
+          <svg id="rs-ibeam" viewBox="0 0 16 24"><path d="M4 2c2 0 4 .6 4 3v14c0 2.4-2 3-4 3M12 2c-2 0-4 .6-4 3v14c0 2.4 2 3 4 3M6 12h4" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" /><path d="M4 2c2 0 4 .6 4 3v14c0 2.4-2 3-4 3M12 2c-2 0-4 .6-4 3v14c0 2.4 2 3 4 3M6 12h4" fill="none" stroke="#111" stroke-width="1.4" stroke-linecap="round" /></svg>
+        </div>
+       </div>
+      </div>
+      <div id="rs-band" data-layout-ignore></div>
+      <div id="rs-caption" data-layout-ignore><span id="rs-caption-text"></span></div>
+      <div class="rs-card" id="rs-intro">
+        <img src="assets/brand/logo.svg" alt="" />
+        <h1 id="rs-intro-title">Add a site in WordPress Studio</h1>
+        <p id="rs-intro-kicker">WordPress in 15 seconds</p>
+      </div>
+      <div class="rs-card" id="rs-outro">
+        <img src="assets/brand/logo.svg" alt="" />
+        <h1 id="rs-outro-title">Your turn.</h1>
+        <p id="rs-outro-link">wordpress.com</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const $ = (s) => document.querySelector(s);
+      const ZOOM = 1.5;
+
+      /* ── Copy ────────────────────────────────────────────────────────────── */
+      let hostVars = {};
+      document.querySelectorAll('[data-composition-id="editor"][data-variable-values]').forEach((h) => {
+        try { hostVars = JSON.parse(h.getAttribute("data-variable-values")); } catch (e) {}
+      });
+      const vars = Object.assign(
+        {
+          brandColor: "#3858e9",
+          brandDeep: "#1a2f9e",
+          videoTitle: "Add a site in WordPress Studio",
+          videoKicker: "A local WordPress site in seconds",
+          endTitle: "Your turn.",
+          endLink: "developer.wordpress.com/studio",
+          siteName: "Atlas & Ink",
+        },
+        hostVars,
+        (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {},
+      );
+
+      // Branding: colours and words come from the variables, the logo from assets/brand/logo.svg
+      $("#rs-view").style.setProperty("--brand", vars.brandColor);
+      $("#rs-view").style.setProperty("--brand-deep", vars.brandDeep);
+      $("#rs-intro-title").textContent = vars.videoTitle;
+      $("#rs-intro-kicker").textContent = vars.videoKicker;
+      $("#rs-outro-title").textContent = vars.endTitle;
+      $("#rs-outro-link").textContent = vars.endLink;
+
+      /* ── The copied screens ──────────────────────────────────────────────── */
+      const captured = (window.__captured && window.__captured["studio-add-site"]) || { states: [] };
+      const marks = {};
+      captured.states.forEach((s) => (marks[s.name] = s.marks));
+      // A named place on a copied screen, as a point the pointer can go to
+      const at = (state, key, fx = 0.5, fy = 0.5) => {
+        const m = (marks[state] || {})[key] || { x: 640, y: 360, w: 0, h: 0 };
+        return { x: (m.x + m.w * fx) * ZOOM, y: (m.y + m.h * fy) * ZOOM };
+      };
+
+      // Each screen is a page of its own; the writing area is a page inside that
+      const screens = {};
+      document.querySelectorAll(".rs-screen").forEach((f) => (screens[f.id.replace("rs-", "")] = f));
+      const page = (name) => {
+        try { return screens[name].contentDocument; } catch (e) { return null; }
+      };
+      const canvas = (name) => {
+        const d = page(name);
+        const f = d && (d.querySelector('iframe[name="editor-canvas"]') || d.querySelector("iframe"));
+        try { return (f && f.contentDocument) || null; } catch (e) { return null; }
+      };
+      const find = (doc, sel) => (doc ? doc.querySelector(sel) : null);
+
+      // Put text into a copied element, with a caret after it
+      const write = (node, text, caretOn) => {
+        if (!node) return;
+        if (!node.__t) {
+          const doc = node.ownerDocument;
+          node.textContent = "";
+          node.__t = doc.createTextNode("");
+          node.__c = doc.createElement("span");
+          node.__c.style.cssText = "display:inline-block;width:0;height:1.05em;vertical-align:text-bottom;border-left:1.5px solid currentColor;margin-right:-1.5px;";
+          node.appendChild(node.__t);
+          node.appendChild(node.__c);
+        }
+        if (node.__t.data !== text) node.__t.data = text;
+        node.__c.style.visibility = caretOn ? "visible" : "hidden";
+      };
+      const label = (node, text) => {
+        if (node && node.textContent !== text) node.textContent = text;
+      };
+
+      /* ── Timing helpers ──────────────────────────────────────────────────── */
+      // Human-looking key timings, seeded so every render is identical
+      function keyTimes(text, from, to, seed) {
+        let s = seed;
+        const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+        const w = [];
+        for (let i = 0; i < text.length; i++) {
+          let k = 0.7 + rnd() * 0.6;
+          const prev = text[i - 1];
+          if (prev === " ") k *= 1.25;
+          if (prev === "." || prev === ",") k *= 2.2;
+          w.push(k);
+        }
+        const sum = w.reduce((a, b) => a + b, 0);
+        let acc = 0;
+        return w.map((k) => from + ((acc += k) / sum) * (to - from));
+      }
+      const typed = (keys, t) => {
+        let n = 0;
+        while (n < keys.length && keys[n] <= t) n++;
+        return n;
+      };
+      const blink = (t, lastKey) => t - lastKey < 0.45 || (t - lastKey) % 1.06 < 0.56;
+      const between = (t, a, b) => t >= a && t < b;
+      // The window is drawn at 83% on the background; points on it are given in its own 1920x1080 space
+      const FRAME = { x: 163, y: 30, k: 0.83 };
+      const onFrame = (p) => ({ x: FRAME.x + p.x * FRAME.k, y: FRAME.y + p.y * FRAME.k });
+      // The bottom of the picture belongs to the step caption (#rs-band): the window is only seen above this line
+      const SEEN = 940;
+      // Camera position that centres point p (on the window) in the seen area at zoom s, without showing past the frame
+      const focus = (p, s) => {
+        const c = onFrame(p);
+        return {
+          scale: s,
+          x: Math.min(0, Math.max(1920 * (1 - s), 960 - c.x * s)),
+          y: Math.min(0, Math.max(SEEN * (1 - s), SEEN / 2 - c.y * s)),
+        };
+      };
+      const wide = { scale: 1, x: 0, y: 0 };
+
+      let render = () => {};
+      const tl = gsap.timeline({ paused: true, onUpdate: () => render(tl.time()) });
+      // A click: the pointer dips and a ripple spreads from where it pressed
+      const press = (time, p) => {
+        tl.fromTo("#rs-pointer", { scale: 1 }, { scale: 0.82, duration: 0.07, ease: "power2.in", yoyo: true, repeat: 1 }, time - 0.02);
+        if (!p) return;
+        tl.set("#rs-ripple", { x: p.x, y: p.y }, time);
+        tl.fromTo("#rs-ripple", { scale: 0.25, opacity: 1 }, { scale: 1.5, opacity: 0, duration: 0.5, ease: "power2.out", immediateRender: false }, time);
+      };
+      // Zoom in on a point for a while, then come back out
+      const zoomOn = (p, s, start, end, ease = 0.8) => {
+        camTo(wide, focus(p, s), start, ease);
+        camTo(focus(p, s), wide, end, ease);
+      };
+      const fade = (sel, from, to, start, duration = 0.4) =>
+        tl.fromTo(sel, from, { ...to, duration, ease: "power2.out", immediateRender: false }, start);
+      const glide = (from, to, start, duration, ease = "power2.inOut") =>
+        tl.fromTo("#rs-pointer", { x: from.x, y: from.y }, { x: to.x, y: to.y, duration, ease }, start);
+      const camTo = (from, to, start, duration) =>
+        tl.fromTo("#rs-cam", from, { ...to, duration, ease: "power2.inOut" }, start);
+      tl.set("#rs-cam", wide, 0);
+      tl.set("#rs-ripple", { opacity: 0 }, 0);
+
+      /* ── The demo: add a site in WordPress Studio ────────────────────────── */
+      const INTRO = 1.9; // opening card
+      const T = {
+        toStart: 0.5,
+        clickStart: 1.3, // the starting points open
+        toBlank: 1.9,
+        clickBlank: 2.9, // the form opens
+        toName: 3.5,
+        clickName: 4.2,
+        typeName: [4.5, 5.9],
+        toAdd: 6.4,
+        clickAdd: 7.2, // button shows busy while Studio installs WordPress
+        ready: 9.0, // the site is running
+        lookSite: 9.6,
+        pullBack: 12.2,
+        outro: 13.4, // closing card
+        end: 16.1,
+      };
+      for (const key in T) T[key] = Array.isArray(T[key]) ? T[key].map((v) => v + INTRO) : T[key] + INTRO;
+      // Step captions under the window: [text, from, to]
+      const captions = [
+        ["Start a new site", T.toStart, T.clickBlank],
+        ["Give it a name", T.clickBlank + 0.15, T.toAdd],
+        ["Add site", T.toAdd + 0.15, T.ready],
+        ["Your site is running", T.ready + 0.15, T.outro - 0.2],
+      ];
+      const nameKeys = keyTimes(vars.siteName, T.typeName[0], T.typeName[1], 7);
+      const P = {
+        start0: { x: 1180, y: 820 },
+        start: at("empty", "start", 0.6, 0.6),
+        blank: at("picker", "blank", 0.5, 0.5),
+        name: at("form", "name", 0.3, 0.55),
+        add: at("named", "add", 0.55, 0.6),
+        site: at("ready", "preview", 0.3, 0.2),
+      };
+      // Studio makes the folder name from the site name as it is typed
+      const slug = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+      const NAME = 'input[data-slot="input"]';
+      const FOLDER = 'input[data-slot="input-group-control"]';
+      const setValue = (node, text) => {
+        if (node && node.value !== text) node.value = text;
+      };
+
+      render = (t) => {
+        const n = typed(nameKeys, t);
+        // Which copied screen is showing
+        let now = "empty";
+        if (t >= T.clickStart + 0.08) now = "picker";
+        if (t >= T.clickBlank + 0.08) now = "form";
+        if (n > 0) now = "named";
+        if (t >= T.clickAdd + 0.1) now = "creating";
+        if (t >= T.ready) now = "ready";
+        for (const name in screens) screens[name].style.visibility = name === now ? "visible" : "hidden";
+
+        // Typing the name; the folder follows it
+        const text = vars.siteName.slice(0, n);
+        setValue(find(page("named"), NAME), text);
+        setValue(find(page("named"), FOLDER), slug(text));
+
+        // Step caption
+        let words = "";
+        let alpha = 0;
+        for (const [w, a, b] of captions) {
+          if (t >= a && t < b) {
+            words = w;
+            alpha = Math.min(1, (t - a) / 0.25, (b - t) / 0.25);
+          }
+        }
+        label($("#rs-caption-text"), words || " ");
+        $("#rs-caption").style.opacity = String(Math.max(0, alpha));
+
+        const overText = between(t, T.clickName - 0.2, T.toAdd + 0.2);
+        $("#rs-arrow").style.display = overText ? "none" : "block";
+        $("#rs-ibeam").style.display = overText ? "block" : "none";
+      };
+
+      // Pointer
+      tl.set("#rs-pointer", { x: P.start0.x, y: P.start0.y }, 0);
+      glide(P.start0, P.start, T.toStart, T.clickStart - T.toStart - 0.1);
+      press(T.clickStart, P.start);
+      glide(P.start, P.blank, T.toBlank, T.clickBlank - T.toBlank - 0.12);
+      press(T.clickBlank, P.blank);
+      glide(P.blank, P.name, T.toName, T.clickName - T.toName - 0.1);
+      press(T.clickName, P.name);
+      glide(P.name, P.add, T.toAdd, T.clickAdd - T.toAdd - 0.12);
+      press(T.clickAdd, P.add);
+      glide(P.add, P.site, T.lookSite, 1.0);
+
+      // Opening card, then the window arrives
+      tl.set("#rs-intro", { opacity: 1 }, 0);
+      tl.set("#rs-outro", { opacity: 0 }, 0);
+      tl.set("#rs-window", { opacity: 0, scale: 0.94 }, 0);
+      fade("#rs-intro", { opacity: 1, y: 0 }, { opacity: 0, y: -24 }, INTRO - 0.55, 0.4);
+      fade("#rs-window", { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1 }, INTRO - 0.4, 0.6);
+      tl.set("#rs-pointer", { opacity: 0 }, 0);
+      fade("#rs-pointer", { opacity: 0 }, { opacity: 1 }, INTRO, 0.3);
+
+      // Camera: in on the form while it is filled in, then in on the running site
+      zoomOn({ x: 960, y: 600 }, 1.45, T.clickBlank + 0.2, T.ready - 0.5, 0.9);
+      zoomOn({ x: 1350, y: 330 }, 1.4, T.lookSite, T.pullBack, 1.0);
+      // Closing card
+      fade("#rs-window", { opacity: 1, scale: 1 }, { opacity: 0, scale: 0.94 }, T.outro, 0.45);
+      fade("#rs-pointer", { opacity: 1 }, { opacity: 0 }, T.outro, 0.3);
+      fade("#rs-outro", { opacity: 0, y: 24 }, { opacity: 1, y: 0 }, T.outro + 0.3, 0.5);
+
+      tl.to({}, { duration: 0.01 }, T.end - 0.01);
+      render(0);
+      window.__timelines = window.__timelines || {};
+      window.__timelines["editor"] = tl;
+    })();
+  </script>
+</template>
