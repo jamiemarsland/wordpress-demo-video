@@ -256,6 +256,25 @@ A spoken voice-over is made with ElevenLabs, one recording per sentence, each st
 - **Typing sound under a voice** is distracting: leave `--typing` out, keep the clicks.
 - Changing the voice or speed records every line again.
 
+### Timing to the beat
+
+When a demo has music and no voice-over, the big moments can land on its beats. Offer it when the person adds music or asks for it to be "cut to the beat"; do not do it unasked.
+
+```bash
+node $SKILL/kit/beats.mjs <demo> --dry     # what would move, and by how much
+node $SKILL/kit/beats.mjs <demo>           # move it, then render
+node $SKILL/kit/beats.mjs <demo> --undo    # the original times back
+```
+
+It finds the beats in `assets/sound/music.mp3` and rewrites `INTRO` and `T` in the scene: the end of the opening card, every click, press and drop, the result appearing and the closing card go to the nearest beat. Typing, pointer moves, captions and zooms keep their place between them, and the video's length does not change. Clicks and typing sounds already in the demo are moved too.
+
+- **Any track works** if it has a clear pulse. After changing the music, run it again: it starts from the times the demo had before.
+- **Nothing moves more than 0.4 s** (`--max`). A moment with no beat that close is left alone and listed. This often happens to the closing card, because the music's last beat comes before it. Tell the person.
+- **Choose the moments** with `--moments clickTitle,published`, using names from `T`.
+- **`T` must hold plain numbers**, one entry per line, as in the template. New moments are picked up by name: `click…`, `press…`, `…Down`, `drop`, `published`, `ready`, `live`, `outro`.
+- **With a voice-over it refuses**, because the picture should follow the words. `--with-voice` overrides that; check every spoken line still fits afterwards.
+- Look at the frames around each moved moment. You measured the beats; you did not hear them. Say so.
+
 ## Desktop apps: WordPress Studio
 
 Studio is built on web technology, so its window can be copied the same way.

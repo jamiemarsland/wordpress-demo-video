@@ -36,7 +36,7 @@ It has only been run on a Mac so far.
 | Path | What it is |
 | --- | --- |
 | `SKILL.md` | The instructions Claude follows |
-| `kit/` | The scripts that copy screens, compare copies with the live screens, add sound and make the video |
+| `kit/` | The scripts that copy screens, compare copies with the live screens, add sound, time a demo to its music and make the video |
 | `template/` | A complete demo, "write and publish a post", that new demos start from |
 | `examples/` | Dragging and resizing, a prototype drawn over the site editor, and adding a site in WordPress Studio |
 
