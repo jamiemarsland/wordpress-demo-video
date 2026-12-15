@@ -2,7 +2,8 @@
 # Make (or remake) a demo video from a running WordPress.
 #   make.sh <demo folder>
 # Copies the screens the demo's flow.mjs asks for, checks the copies against the live screens,
-# says which screens changed since last time, then checks and renders the video.
+# says which screens changed since last time, then checks and renders the video,
+# and looks for judder in it.
 set -e
 KIT="$(cd "$(dirname "$0")" && pwd)"
 PROJECT="$(cd "$1" 2>/dev/null && pwd)" || { echo "usage: make.sh <demo folder>"; exit 1; }
@@ -101,7 +102,8 @@ cd "$PROJECT"
 # The check's own verdict is the first "ok" in its report; the report has others further down for its parts
 npx hyperframes check --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let ok=false;try{ok=JSON.parse(s.slice(s.indexOf("{"))).ok===true}catch(e){}process.exit(ok?0:1)})' && echo "Check passed" || { echo "Check FAILED: run npx hyperframes check in $PROJECT"; exit 1; }
 RENDER_LOG="$(mktemp)"
-npx hyperframes render --quality looks --output "$(basename "$PROJECT").mp4" > "$RENDER_LOG" 2>&1 || true
+# One worker: with several taking turns, one can draw an element slightly differently, and it judders in the video
+npx hyperframes render --workers 1 --quality looks --output "$(basename "$PROJECT").mp4" > "$RENDER_LOG" 2>&1 || true
 if grep -q 'rendered in' "$RENDER_LOG"; then
   grep -E 'rendered in' "$RENDER_LOG"
   grep -q 'warning(s)' "$RENDER_LOG" && echo "  (for the lint warnings: npx hyperframes lint in $PROJECT)"
@@ -109,4 +111,5 @@ else
   echo "Render FAILED:"; grep -vE '^\s*$' "$RENDER_LOG" | tail -12; rm -f "$RENDER_LOG"; exit 1
 fi
 rm -f "$RENDER_LOG"
+node "$KIT/judder.mjs" "$(basename "$PROJECT").mp4" || true
 echo "Video: $PROJECT/$(basename "$PROJECT").mp4"

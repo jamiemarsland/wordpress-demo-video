@@ -217,7 +217,18 @@ Use the person's real logo file. Do not draw a logo from memory.
 ## Changing a demo later
 
 - **Different words** (title, body, captions, brand): edit the variables or
-  the scene, then `npx hyperframes render`. No need to copy the screens again.
+  the scene, then render by hand. No need to copy the screens again:
+
+  ```bash
+  npx hyperframes render --workers 1 --quality looks --output <demo>.mp4
+  node <this skill>/kit/judder.mjs <demo>.mp4
+  ```
+
+  Always use `--workers 1`. With several workers taking turns, one can draw an
+  element slightly differently from the rest, and text that should be still
+  shivers, usually just after something grows or the camera zooms. `judder.mjs`
+  finds it: it is too small to see in single frames or in a whole-picture
+  comparison. `make.sh` does both for you.
 - **Different steps**: edit the flow and the scene, then `kit/make.sh`.
 - **New WordPress version**: `kit/make.sh` again. It prints, screen by screen,
   `unchanged`, `nearly the same` or `CHANGED` against the last copy, with how
@@ -400,7 +411,7 @@ visible "concept" label in a prototype video.
 ## Where this skill and `hyperframes` differ
 
 Follow this skill where the two disagree. A demo here renders straight away
-without a Studio preview stop, because a re-render takes seconds. It is silent
+without a Studio preview stop, because a re-render takes a minute or two. It is silent
 unless the person asks for sound (see Sound above), so offer sound rather than
 adding it unasked.
 
