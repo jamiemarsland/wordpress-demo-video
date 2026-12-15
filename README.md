@@ -53,4 +53,4 @@ Copyright 2026 jamiemarsland. Free software under the GNU General Public License
 
 The WordPress logo in the `assets/brand/` folders is not covered by it: it is a trademark of the WordPress Foundation.
 
-The click and typing sounds are made in code by `kit/sound.mjs effects`, with no recordings, and are covered by the same licence.
+The click and typing sounds are public-domain (CC0) recordings from Freesound, listed in [kit/sounds/CREDITS.md](kit/sounds/CREDITS.md).

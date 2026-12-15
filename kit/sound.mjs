@@ -15,8 +15,7 @@
 //   node sound.mjs place <demo folder> [--clicks 3.15,10.85] [--typing 3.45-5.35,6.1-9.6] [--music] [--music-volume 0.5] [--voice]
 //       Copies the click and typing sounds into the demo and writes the <audio> tags into index.html.
 //       Run it again to change them; with no options it removes all sound.
-//   node sound.mjs effects
-//       Re-makes the kit's own click and typing sounds, in code (rarely needed; they ship with the kit).
+//       The click and typing sounds ship in kit/sounds (public-domain recordings, see CREDITS.md there).
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, readdirSync, unlinkSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -119,59 +118,6 @@ if (cmd === "music") {
     console.log(`  ${l.at.toFixed(1)}-${end.toFixed(1)} s  ${l.text}${over > 0 ? `\n      RUNS ${over.toFixed(1)} s ${lines[i + 1] ? "INTO THE NEXT LINE" : "PAST THE END OF THE VIDEO"}: shorten it, start it earlier, or move what follows` : ""}`);
   });
   console.log(late ? `${late} line(s) do not fit. Fix voice.txt and run this again (only changed lines are recorded again).` : `All lines fit. Next: node sound.mjs place ${target} --voice (with the clicks, typing and music options you already use)`);
-} else if (cmd === "effects") {
-  // Every sound here is calculated: short bursts of noise ringing through a few resonances, the way a small
-  // plastic switch does. No recordings and no outside service, so the files can be shared with the kit.
-  const dir = path.join(KIT, "sounds");
-  mkdirSync(dir, { recursive: true });
-  const SR = 44100;
-  const seeded = (n) => () => { n = (n + 0x6d2b79f5) | 0; let t = Math.imul(n ^ (n >>> 15), 1 | n); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  // One contact: noise for `burst` seconds into resonators [frequency, ring in seconds, level], added to `out` at `at`
-  const tap = (out, at, gain, burst, modes, rnd) => {
-    const from = Math.round(at * SR), len = Math.round(0.12 * SR);
-    for (const [hz, ring, level] of modes) {
-      const r = Math.exp(-1 / (ring * SR)), a1 = 2 * r * Math.cos((2 * Math.PI * hz) / SR), a2 = -r * r, k = (1 - r) * 2;
-      let y1 = 0, y2 = 0;
-      for (let i = 0; i < len && from + i < out.length; i++) {
-        const t = i / SR;
-        const push = t < burst * 6 ? (rnd() * 2 - 1) * Math.min(1, t / 0.0003) * Math.exp(-t / burst) : 0;
-        const y = k * push + a1 * y1 + a2 * y2;
-        y2 = y1; y1 = y;
-        out[from + i] += y * level * gain;
-      }
-    }
-  };
-  const save = (name, out, peak, filter) => {
-    const top = out.reduce((m, v) => Math.max(m, Math.abs(v)), 0), gain = 10 ** (peak / 20) / top;
-    const wav = Buffer.alloc(44 + out.length * 2);
-    wav.write("RIFF", 0); wav.writeUInt32LE(36 + out.length * 2, 4); wav.write("WAVEfmt ", 8); wav.writeUInt32LE(16, 16);
-    wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(SR, 24); wav.writeUInt32LE(SR * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
-    wav.write("data", 36); wav.writeUInt32LE(out.length * 2, 40);
-    out.forEach((v, i) => wav.writeInt16LE(Math.round(Math.max(-1, Math.min(1, v * gain)) * 32767), 44 + i * 2));
-    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "wav", "-i", "pipe:0", "-af", `${filter},pan=stereo|c0=c0|c1=c0`, "-ar", "44100", "-b:a", "128k", path.join(dir, name + ".mp3")], { input: wav });
-    console.log("made", name);
-  };
-  // A mouse button: the press, then the lighter, higher release
-  const click = (name, seed, shift, gap) => {
-    const rnd = seeded(seed), out = new Float64Array(Math.round(0.25 * SR));
-    tap(out, 0.002, 1, 0.0011, [[420 * shift, 0.006, 0.9], [1850 * shift, 0.0035, 1.1], [3900 * shift, 0.0022, 1.6], [7200 * shift, 0.0016, 1.5]], rnd);
-    tap(out, 0.002 + gap, 0.5, 0.0008, [[620 * shift, 0.004, 0.6], [2500 * shift, 0.0028, 1], [4700 * shift, 0.0018, 1.6], [8600 * shift, 0.0014, 1.4]], rnd);
-    save(name, out, -2, "highpass=f=120,lowpass=f=14000");
-  };
-  click("click-1", 11, 1, 0.078);
-  click("click-2", 29, 0.88, 0.092);
-  // Laptop keys: a soft low press and a fainter release, each key a little different, at an uneven, human pace
-  {
-    const rnd = seeded(7), out = new Float64Array(8 * SR);
-    for (let t = 0.01; t < 7.85; ) {
-      const wide = rnd() < 0.16; // the space bar: lower and a touch louder
-      const shift = (wide ? 0.68 : 0.88) + rnd() * 0.26, gain = (wide ? 0.95 : 0.6) + rnd() * 0.32;
-      tap(out, t, gain, 0.0018, [[230 * shift, 0.009, 0.8], [1050 * shift, 0.006, 0.9], [3100 * shift, 0.004, 1.3], [6400 * shift, 0.003, 1.2]], rnd);
-      tap(out, t + 0.055 + rnd() * 0.03, gain * 0.28, 0.0012, [[520 * shift, 0.005, 0.8], [2900 * shift, 0.003, 1.2], [7000 * shift, 0.0022, 1.1]], rnd);
-      t += 0.085 + rnd() * 0.085 + (wide ? 0.035 : 0);
-    }
-    save("typing", out, -1.5, "highpass=f=90,lowpass=f=13000");
-  }
 } else if (cmd === "place") {
   const file = path.join(target || "", "index.html");
   need(target && existsSync(file), "usage: node sound.mjs place <demo folder> [--clicks 1.2,3.4] [--typing 1.5-3.4] [--music]");
@@ -222,6 +168,6 @@ if (cmd === "music") {
   writeFileSync(file, html);
   console.log(tags.length ? `placed ${tags.length} sound(s) in ${file}` : `removed all sound from ${file}`);
 } else {
-  console.error("usage: node sound.mjs voice|voices|music|place|effects ... (see the top of this file)");
+  console.error("usage: node sound.mjs voice|voices|music|place ... (see the top of this file)");
   process.exit(1);
 }
