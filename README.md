@@ -2,7 +2,7 @@
 
 A skill for Claude that makes WordPress demo and tutorial videos. Claude does the task in a real WordPress site, keeps an HTML copy of each screen, and makes the video from those copies. Typing, the pointer, zooms, captions and branding are added by the video. Click sounds, music and an AI voice-over are optional.
 
-**See the videos:** https://space-x3yycyepz.space.fast/
+**See the videos:** https://wp-demo-videos.space.fast/
 
 ## Install
 
