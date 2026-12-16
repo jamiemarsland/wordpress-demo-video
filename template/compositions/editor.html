@@ -124,6 +124,26 @@
       line-height: 1.2;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
     }
+    /* frame: "full". WordPress fills the picture: no background, border or caption strip around it.
+       The caption moves to the bottom left, clear of the notices WordPress shows at the bottom in the middle. */
+    .is-full #rs-frame {
+      left: 0;
+      top: 0;
+      zoom: 1;
+    }
+    .is-full #rs-window {
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .is-full #rs-band {
+      display: none;
+    }
+    .is-full #rs-caption {
+      left: 48px;
+      top: 946px;
+      width: 1824px;
+      justify-content: flex-start;
+    }
     #rs-ripple {
       position: absolute;
       left: 0;
@@ -184,7 +204,7 @@
     data-composition-id="editor"
     data-width="1920"
     data-height="1080"
-    data-composition-variables='[{"id":"brandColor","type":"color","label":"Brand colour","default":"#3858e9"},{"id":"brandDeep","type":"color","label":"Brand colour, darker end of the background","default":"#1a2f9e"},{"id":"videoTitle","type":"string","label":"Opening title","default":"Write and publish a post"},{"id":"videoKicker","type":"string","label":"Line under the opening title","default":"WordPress in 15 seconds"},{"id":"endTitle","type":"string","label":"Closing line","default":"Your turn."},{"id":"endLink","type":"string","label":"Closing link","default":"wordpress.com"},{"id":"postTitle","type":"string","label":"Post title","default":"Notes from a week in Lisbon"},{"id":"postBody","type":"string","label":"First paragraph","default":"We landed with no plan beyond good coffee and a long walk. By Friday, Lisbon had rearranged our idea of a holiday."},{"id":"zoom","type":"enum","label":"Camera zooms","options":[{"value":"none","label":"None"},{"value":"calm","label":"Calm"},{"value":"standard","label":"Standard"},{"value":"lively","label":"Lively"}],"default":"standard"}]'
+    data-composition-variables='[{"id":"brandColor","type":"color","label":"Brand colour","default":"#3858e9"},{"id":"brandDeep","type":"color","label":"Brand colour, darker end of the background","default":"#1a2f9e"},{"id":"videoTitle","type":"string","label":"Opening title","default":"Write and publish a post"},{"id":"videoKicker","type":"string","label":"Line under the opening title","default":"WordPress in 15 seconds"},{"id":"endTitle","type":"string","label":"Closing line","default":"Your turn."},{"id":"endLink","type":"string","label":"Closing link","default":"wordpress.com"},{"id":"postTitle","type":"string","label":"Post title","default":"Notes from a week in Lisbon"},{"id":"postBody","type":"string","label":"First paragraph","default":"We landed with no plan beyond good coffee and a long walk. By Friday, Lisbon had rearranged our idea of a holiday."},{"id":"zoom","type":"enum","label":"Camera zooms","options":[{"value":"none","label":"None"},{"value":"calm","label":"Calm"},{"value":"standard","label":"Standard"},{"value":"lively","label":"Lively"}],"default":"standard"},{"id":"frame","type":"enum","label":"How WordPress sits in the picture","options":[{"value":"window","label":"Window on the brand background"},{"value":"full","label":"Full screen, camera still"}],"default":"window"}]'
   >
     <div id="rs-view" class="clip" data-start="0" data-duration="19" data-track-index="0">
       <div id="rs-bg"></div>
@@ -237,6 +257,7 @@
           brandColor: "#3858e9",
           brandDeep: "#1a2f9e",
           zoom: "standard",
+          frame: "window",
           videoTitle: "Write and publish a post",
           videoKicker: "WordPress in 15 seconds",
           endTitle: "Your turn.",
@@ -249,6 +270,9 @@
       );
 
       // Branding: colours and words come from the variables, the logo from assets/brand/logo.svg
+      // Full screen: WordPress fills the picture and the camera stays still, whatever "zoom" says
+      const FULL = vars.frame === "full";
+      $("#rs-view").classList.toggle("is-full", FULL);
       $("#rs-view").style.setProperty("--brand", vars.brandColor);
       $("#rs-view").style.setProperty("--brand-deep", vars.brandDeep);
       $("#rs-intro-title").textContent = vars.videoTitle;
@@ -343,10 +367,10 @@
       const blink = (t, lastKey) => t - lastKey < 0.45 || (t - lastKey) % 1.06 < 0.56;
       const between = (t, a, b) => t >= a && t < b;
       // The window is drawn at 83% on the background; points on it are given in its own 1920x1080 space
-      const FRAME = { x: 163, y: 30, k: 0.83 };
+      const FRAME = FULL ? { x: 0, y: 0, k: 1 } : { x: 163, y: 30, k: 0.83 };
       const onFrame = (p) => ({ x: FRAME.x + p.x * FRAME.k, y: FRAME.y + p.y * FRAME.k });
       // The bottom of the picture belongs to the step caption (#rs-band): the window is only seen above this line
-      const SEEN = 940;
+      const SEEN = FULL ? 1080 : 940;
       // Camera position that centres point p (on the window) in the seen area at zoom s, without showing past the frame
       const focus = (p, s) => {
         const c = onFrame(p);
@@ -441,7 +465,7 @@
         standard: [1, 1, "power2.inOut"],
         lively: [1.25, 0.7, "power3.inOut"], // closer and quicker
       };
-      const [zoomFar, zoomSlow, zoomEase] = ZOOMS[vars.zoom] || ZOOMS.standard;
+      const [zoomFar, zoomSlow, zoomEase] = ZOOMS[FULL ? "none" : vars.zoom] || ZOOMS.standard;
       // Zoom in on a point for a while, then come back out. Zooms are written in the order they happen.
       let zoomOut = null;
       const zoomOn = (p, s, start, end, duration = 0.8) => {
@@ -571,9 +595,10 @@
       // Opening card, then the window arrives
       tl.set("#rs-intro", { opacity: 1 }, 0);
       tl.set("#rs-outro", { opacity: 0 }, 0);
-      tl.set("#rs-window", { opacity: 0, scale: 0.94 }, 0);
+      const SMALL = FULL ? 1 : 0.94; // the window grows as it arrives; a full screen only fades
+      tl.set("#rs-window", { opacity: 0, scale: SMALL }, 0);
       fade("#rs-intro", { opacity: 1, y: 0 }, { opacity: 0, y: -24 }, INTRO - 0.55, 0.4);
-      fade("#rs-window", { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1 }, INTRO - 0.4, 0.6);
+      fade("#rs-window", { opacity: 0, scale: SMALL }, { opacity: 1, scale: 1 }, INTRO - 0.4, 0.6);
       tl.set("#rs-pointer", { opacity: 0 }, 0);
       fade("#rs-pointer", { opacity: 0 }, { opacity: 1 }, INTRO, 0.3);
 
@@ -583,7 +608,7 @@
       zoomOn(P.notice, 1.38, T.clickPublish + 0.3, T.pullBack, 0.9);
 
       // Closing card
-      fade("#rs-window", { opacity: 1, scale: 1 }, { opacity: 0, scale: 0.94 }, T.outro, 0.45);
+      fade("#rs-window", { opacity: 1, scale: 1 }, { opacity: 0, scale: SMALL }, T.outro, 0.45);
       fade("#rs-pointer", { opacity: 1 }, { opacity: 0 }, T.outro, 0.3);
       fade("#rs-outro", { opacity: 0, y: 24 }, { opacity: 1, y: 0 }, T.outro + 0.3, 0.5);
 

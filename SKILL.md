@@ -191,6 +191,20 @@ install software for them without asking.
   bother viewers, `lively` for short social clips. Write `zoomOn` calls in the
   order they happen. At `lively`, look at the frames: what is being clicked or
   typed must still be in view.
+- **Full screen:** set the `frame` variable to `full` and WordPress fills the
+  whole picture, with no brand background, border or zooming. Set it the same
+  way: `data-variable-values='{"frame":"full"}'`. The camera stays still
+  whatever `zoom` says. The opening and closing cards, pointer, click ripples
+  and step captions stay. Use it when the person says full screen, or wants it
+  to look like a plain screen recording. Two things to check in the frames:
+  - Captions sit over WordPress at the bottom left, not in their own strip.
+    Make sure none covers something the step is about; if one does, move
+    `.is-full #rs-caption` in the scene.
+  - Nothing is enlarged, so small text stays small. For a video that will be
+    watched on a phone, suggest `window` with zooms instead.
+
+  `none` with the default `window` is different: the camera is still, but
+  WordPress stays in its window on the background.
 - Captions: one short line per step in the `captions` list. Say what the
   person is doing, in their words ("Give your post a title"), not the name of
   the control.
@@ -211,6 +225,7 @@ for another brand or language without touching the story:
 | `endTitle`, `endLink` | The closing card |
 | `assets/brand/logo.svg` | The logo on both cards |
 | `zoom` | How much the camera moves: `none`, `calm`, `standard` or `lively` (see Rules for scenes) |
+| `frame` | `window` on the brand background, or `full` for full screen with a still camera |
 
 Use the person's real logo file. Do not draw a logo from memory.
 
