@@ -205,6 +205,23 @@ install software for them without asking.
 
   `none` with the default `window` is different: the camera is still, but
   WordPress stays in its window on the background.
+- **Selected object:** set `frame` to `selected` and WordPress sits on a white
+  canvas like an object picked in a design tool: an outline with handles in
+  the brand colour, and a tag underneath. Zooms work as usual, and the tag
+  steps aside while the camera is in. `frameLabel` is the words on the tag:
+  name the screen ("Post editor", "WooCommerce").
+  - **Colour dots** are for a demo that switches between looks. Call
+    `dots([[colour, time], ...])` in the scene, after `T`. The ring moves to
+    each dot at its time, and the call returns where the pointer clicks each
+    one. `examples/theme-looks` is a finished demo: one post in four of the
+    theme's own styles, each applied in the real editor and copied.
+  - Only show looks WordPress really has. Never recolour a copied screen to
+    fill a dot. The dots themselves are drawn by the video and are not part of
+    WordPress: say so in the report.
+  - Keep the camera still (no `zoomOn`) while dots are being clicked, or they
+    leave the picture.
+  - Change looks with a wipe, as the example does. A fade shows two fonts on
+    top of each other.
 - Captions: one short line per step in the `captions` list. Say what the
   person is doing, in their words ("Give your post a title"), not the name of
   the control.
@@ -225,7 +242,8 @@ for another brand or language without touching the story:
 | `endTitle`, `endLink` | The closing card |
 | `assets/brand/logo.svg` | The logo on both cards |
 | `zoom` | How much the camera moves: `none`, `calm`, `standard` or `lively` (see Rules for scenes) |
-| `frame` | `window` on the brand background, or `full` for full screen with a still camera |
+| `frame` | `window` on the brand background, `full` for full screen with a still camera, or `selected` for a picked object on white |
+| `frameLabel` | The tag under the window when `frame` is `selected` |
 
 Use the person's real logo file. Do not draw a logo from memory.
 
