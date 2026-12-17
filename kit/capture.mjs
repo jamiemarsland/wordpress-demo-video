@@ -407,22 +407,29 @@ export async function run(flowFile, outArg) {
   async function openEditor(urlPath, { site, user, prepublish = false, preferences = {} } = {}) {
     await page.goto(WP + urlPath, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".editor-header", { timeout: 90000 });
-    await page.evaluate(async ({ site, user, prepublish, preferences }) => {
+    // The editor's own settings: no welcome guides, one-click publishing, and whatever the flow asked for
+    const settings = () => page.evaluate(({ prepublish, preferences }) => {
+      const set = wp.data.dispatch("core/preferences").set;
       for (const scope of ["core/edit-post", "core/edit-site"]) {
-        for (const key of ["welcomeGuide", "welcomeGuideStyles", "welcomeGuidePage", "welcomeGuideTemplate"]) wp.data.dispatch("core/preferences").set(scope, key, false);
+        for (const key of ["welcomeGuide", "welcomeGuideStyles", "welcomeGuidePage", "welcomeGuideTemplate"]) set(scope, key, false);
       }
-      wp.data.dispatch("core/preferences").set("core", "isPublishSidebarEnabled", !!prepublish);
+      set("core", "isPublishSidebarEnabled", !!prepublish);
       for (const [name, value] of Object.entries(preferences)) {
         const cut = name.lastIndexOf("/");
-        wp.data.dispatch("core/preferences").set(cut < 0 ? "core" : name.slice(0, cut), name.slice(cut + 1), value);
+        set(cut < 0 ? "core" : name.slice(0, cut), name.slice(cut + 1), value);
       }
+    }, { prepublish, preferences });
+    await settings();
+    await page.evaluate(async ({ site, user }) => {
       if (site) await wp.apiFetch({ path: "/wp/v2/settings", method: "POST", data: { title: site } });
       if (user) await wp.apiFetch({ path: "/wp/v2/users/me", method: "POST", data: { name: user, nickname: user, first_name: user.split(" ")[0], last_name: user.split(" ").slice(1).join(" ") } });
-    }, { site, user, prepublish, preferences });
+    }, { site, user });
     await page.waitForTimeout(800);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForSelector(".editor-header", { timeout: 90000 });
     await page.waitForSelector('iframe[name="editor-canvas"]');
+    // Set them again: WordPress 7.1 can forget them when the page reloads, and then a welcome guide covers the editor
+    await settings();
     await page.waitForTimeout(2500);
     return page.frameLocator('iframe[name="editor-canvas"]');
   }
