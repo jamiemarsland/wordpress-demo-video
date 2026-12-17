@@ -285,9 +285,11 @@ scene to match.
   simpler task.
 
 **Keep clear of the app's own buttons.** Everything that matters in the
-template is between 170 and 1520 pixels from the top and left of 975. That is
-an estimate for an ordinary Short, because YouTube publishes no figures for
-those. For adverts Google asks for more: 288 pixels clear at the top, 672 at
+template is between 210 and 1555 pixels from the top and left of 975. YouTube
+publishes no figures for ordinary Shorts. Measured on youtube.com on a
+computer: its play controls cover the top 170 pixels, and the channel name and
+title start at about 1715. The phone app has not been measured, and puts its
+like and share buttons over the right-hand side. For adverts Google asks for more: 288 pixels clear at the top, 672 at
 the bottom, 192 on the right and 48 on the left. The template does not meet
 that, so for an advert move and shrink the window. Ask the person to look at
 it once in the app, as an unlisted or private upload, before they publish.
