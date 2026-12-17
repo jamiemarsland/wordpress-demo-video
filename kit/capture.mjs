@@ -222,7 +222,7 @@ export async function run(flowFile, outArg) {
   // `app = { connect, match }` instead attaches to a desktop app built on web technology
   // (WordPress Studio) that was started with a debugging port, and copies its window.
   const app = flow.app || null;
-  const view = (app && app.viewport) || VIEW;
+  const view = (app && app.viewport) || flow.viewport || VIEW;
   let browser, context, page;
   if (app) {
     browser = await chromium.connectOverCDP(app.connect);
@@ -232,7 +232,7 @@ export async function run(flowFile, outArg) {
     await page.setViewportSize(view);
   } else {
     browser = await chromium.launch({ executablePath: findChrome() });
-    context = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 2 });
+    context = await browser.newContext({ viewport: view, deviceScaleFactor: 2 });
     page = await context.newPage();
   }
   const fileCache = new Map();

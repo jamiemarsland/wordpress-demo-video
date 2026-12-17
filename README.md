@@ -38,6 +38,7 @@ It has only been run on a Mac so far.
 | `SKILL.md` | The instructions Claude follows |
 | `kit/` | The scripts that copy screens, compare copies with the live screens, add sound, time a demo to its music and make the video |
 | `template/` | A complete demo, "write and publish a post", that new demos start from |
+| `template-short/` | The same for a vertical Short, for YouTube Shorts, Reels and TikTok |
 | `examples/` | Dragging and resizing, a prototype drawn over the site editor, one post in four theme styles, and adding a site in WordPress Studio |
 
 The examples hold each demo's script and scene. Run `kit/make.sh` on a copy of one to copy its screens and make its video. The Studio example also needs WordPress Studio and `kit/studio-start.sh`; see `SKILL.md`.

@@ -1,0 +1,313 @@
+<template>
+  <!-- A vertical Short, 1080x1920. Real WordPress screens, copied from a narrow window, under one big line per step.
+       Everything that matters stays between y=170 and y=1520 and left of x=975, where the app's own buttons and text
+       should not cover it (see "Vertical Shorts" in SKILL.md). -->
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; background: #10152e; }
+    #rs-view { position: absolute; inset: 0; overflow: hidden; font-family: Inter, sans-serif; color: #fff; }
+    #rs-bg { position: absolute; inset: 0; background: linear-gradient(165deg, var(--brand) 0%, var(--brand-deep) 100%); }
+    #rs-steps { position: absolute; left: 108px; top: 172px; width: 864px; display: flex; gap: 14px; }
+    #rs-steps i { flex: 1; height: 10px; border-radius: 5px; background: rgba(255,255,255,.28); overflow: hidden; }
+    #rs-steps b { display: block; width: 100%; height: 100%; border-radius: 5px; background: #fff; transform-origin: 0 50%; }
+    .rs-head { position: absolute; left: 108px; top: 206px; width: 864px; height: 246px; display: flex; align-items: center;
+      font-size: 118px; line-height: 1; font-weight: 800; letter-spacing: -0.045em; text-wrap: balance; opacity: 0; }
+    .rs-head.two { font-size: 106px; line-height: 1.02; }
+    #rs-window { position: absolute; left: 108px; top: 474px; width: 864px; height: 1040px; border-radius: 30px; overflow: hidden;
+      background: #fff; box-shadow: 0 50px 110px rgba(5,12,60,.45); }
+    #rs-cam { position: absolute; inset: 0; transform-origin: 0 0; }
+    #rs-stage { position: absolute; left: 0; top: 0; width: 432px; height: 520px; zoom: 2; overflow: hidden; background: #fff; }
+    .rs-screen { position: absolute; left: 0; top: 0; width: 432px; height: 520px; border: 0; visibility: hidden; }
+    #rs-ripple, #rs-pointer { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+    #rs-ripple span { position: absolute; left: -70px; top: -70px; width: 140px; height: 140px; border-radius: 50%; background: var(--brand); opacity: .5; }
+    #rs-pointer svg { position: absolute; overflow: visible; }
+    #rs-arrow { left: -11px; top: -7px; width: 66px; height: 66px; filter: drop-shadow(0 4px 6px rgba(0,0,0,.35)); }
+    #rs-ibeam { left: -18px; top: -27px; width: 36px; height: 54px; display: none; }
+  </style>
+  <div id="root" data-composition-id="short" data-width="1080" data-height="1920"
+    data-composition-variables='[{"id":"brandColor","type":"color","label":"Brand colour","default":"#3858e9"},{"id":"brandDeep","type":"color","label":"Brand colour, darker end of the background","default":"#1a2f9e"},{"id":"hook","type":"string","label":"Opening line, over the finished result","default":"Blank page to live post"},{"id":"doneLine","type":"string","label":"Line when the result appears","default":"It’s live"},{"id":"endLine","type":"string","label":"Last line","default":"Your turn"},{"id":"postTitle","type":"string","label":"Post title","default":"A week in Lisbon"},{"id":"postBody","type":"string","label":"First paragraph","default":"We landed with no plan beyond good coffee and a long walk."}]'>
+    <div id="rs-view" class="clip" data-start="0" data-duration="18" data-track-index="0">
+      <div id="rs-bg"></div>
+      <div id="rs-steps"></div>
+      <div id="rs-heads" data-layout-ignore></div>
+      <div id="rs-window" data-layout-ignore>
+        <div id="rs-cam">
+          <div id="rs-stage">
+          <iframe class="rs-screen" id="rs-empty" title="empty" src="assets/captured/publish-short/empty.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-title" title="title" src="assets/captured/publish-short/title.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-paragraph-empty" title="paragraph-empty" src="assets/captured/publish-short/paragraph-empty.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-paragraph" title="paragraph" src="assets/captured/publish-short/paragraph.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-line" title="line" src="assets/captured/publish-short/line.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-slash-0" title="slash-0" src="assets/captured/publish-short/slash-0.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-slash-1" title="slash-1" src="assets/captured/publish-short/slash-1.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-slash-2" title="slash-2" src="assets/captured/publish-short/slash-2.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-slash-3" title="slash-3" src="assets/captured/publish-short/slash-3.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-slash-4" title="slash-4" src="assets/captured/publish-short/slash-4.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-slash-5" title="slash-5" src="assets/captured/publish-short/slash-5.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-placeholder" title="placeholder" src="assets/captured/publish-short/placeholder.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-library" title="library" src="assets/captured/publish-short/library.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-picked" title="picked" src="assets/captured/publish-short/picked.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-image" title="image" src="assets/captured/publish-short/image.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-published" title="published" src="assets/captured/publish-short/published.html" tabindex="-1"></iframe>
+          <iframe class="rs-screen" id="rs-live" title="live" src="assets/captured/publish-short/live.html" tabindex="-1"></iframe>
+          </div>
+          <div id="rs-ripple"><span></span></div>
+          <div id="rs-pointer"><svg id="rs-arrow" viewBox="0 0 24 24"><path d="M4 2.5v17.2l4.6-4.3 2.9 6.6 2.9-1.3-2.9-6.4h6.4L4 2.5z" fill="#111" stroke="#fff" stroke-width="1.3" stroke-linejoin="round" /></svg><svg id="rs-ibeam" viewBox="0 0 16 24"><path d="M4 2c2 0 4 .6 4 3v14c0 2.4-2 3-4 3M12 2c-2 0-4 .6-4 3v14c0 2.4 2 3 4 3M6 12h4" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" /><path d="M4 2c2 0 4 .6 4 3v14c0 2.4-2 3-4 3M12 2c-2 0-4 .6-4 3v14c0 2.4 2 3 4 3M6 12h4" fill="none" stroke="#111" stroke-width="1.4" stroke-linecap="round" /></svg></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const $ = (s) => document.querySelector(s);
+      const ZOOM = 2, W = 864, H = 1040;
+      let hostVars = {};
+      document.querySelectorAll('[data-composition-id="short"][data-variable-values]').forEach((h) => {
+        try { hostVars = JSON.parse(h.getAttribute("data-variable-values")); } catch (e) {}
+      });
+      const vars = Object.assign(
+        {
+          brandColor: "#3858e9",
+          brandDeep: "#1a2f9e",
+          hook: "Blank page to live post",
+          doneLine: "It\u2019s live",
+          endLine: "Your turn",
+          postTitle: "A week in Lisbon",
+          postBody: "We landed with no plan beyond good coffee and a long walk.",
+        },
+        hostVars,
+        (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {},
+      );
+      $("#rs-view").style.setProperty("--brand", vars.brandColor);
+      $("#rs-view").style.setProperty("--brand-deep", vars.brandDeep);
+
+      const captured = (window.__captured && window.__captured["publish-short"]) || { states: [] };
+      const marks = {};
+      captured.states.forEach((s) => (marks[s.name] = s.marks));
+      const at = (state, key, fx = 0.5, fy = 0.5) => {
+        const m = (marks[state] || {})[key] || { x: 216, y: 260, w: 0, h: 0 };
+        return { x: (m.x + m.w * fx) * ZOOM, y: (m.y + m.h * fy) * ZOOM };
+      };
+      const screens = {};
+      document.querySelectorAll(".rs-screen").forEach((f) => (screens[f.id.replace("rs-", "")] = f));
+      const page = (name) => {
+        try { return screens[name].contentDocument; } catch (e) { return null; }
+      };
+      const canvas = (name) => {
+        const d = page(name);
+        const f = d && (d.querySelector('iframe[name="editor-canvas"]') || d.querySelector("iframe"));
+        try { return (f && f.contentDocument) || null; } catch (e) { return null; }
+      };
+      const find = (doc, sel) => (doc ? doc.querySelector(sel) : null);
+
+      // Put text into a copied element, with a caret after it
+      const write = (node, text, caretOn) => {
+        if (!node) return;
+        // A form field (a search box, a price): the text is its value, and the caret is drawn over it
+        if (node.tagName === "INPUT" || node.tagName === "TEXTAREA") {
+          const doc = node.ownerDocument, win = doc.defaultView;
+          if (node.value !== text) { node.value = text; node.setAttribute("value", text); }
+          if (!node.__c) {
+            node.__c = doc.createElement("span");
+            node.__c.style.cssText = "position:fixed;width:0;border-left:1.5px solid currentColor;z-index:2147483647;pointer-events:none;";
+            doc.body.appendChild(node.__c);
+            node.__m = doc.createElement("canvas").getContext("2d");
+          }
+          const cs = win.getComputedStyle(node), r = node.getBoundingClientRect();
+          node.__m.font = cs.font;
+          const size = parseFloat(cs.fontSize) || 14, pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.borderLeftWidth) || 0);
+          const spacing = parseFloat(cs.letterSpacing) || 0;
+          const shown = node.type === "password" ? "•".repeat(text.length) : text;
+          const width = Math.min(node.__m.measureText(shown).width + spacing * shown.length, node.clientWidth - 2 * (parseFloat(cs.paddingLeft) || 0));
+          const top = node.tagName === "TEXTAREA" ? r.top + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0) : r.top + (r.height - size * 1.2) / 2;
+          Object.assign(node.__c.style, { left: r.left + pad + Math.max(0, width) + "px", top: top + "px", height: size * 1.2 + "px", color: cs.color, visibility: caretOn ? "visible" : "hidden" });
+          return;
+        }
+        if (!node.__t) {
+          const doc = node.ownerDocument;
+          node.textContent = "";
+          node.__t = doc.createTextNode("");
+          node.__c = doc.createElement("span");
+          node.__c.style.cssText = "display:inline-block;width:0;height:1.05em;vertical-align:text-bottom;border-left:1.5px solid currentColor;margin-right:-1.5px;";
+          node.appendChild(node.__t);
+          node.appendChild(node.__c);
+        }
+        if (node.__t.data !== text) node.__t.data = text;
+        node.__c.style.visibility = caretOn ? "visible" : "hidden";
+      };
+      const label = (node, text) => {
+        if (node && node.textContent !== text) node.textContent = text;
+      };
+
+      // Human-looking key timings, seeded so every render is identical
+      function keyTimes(text, from, to, seed) {
+        let s = seed;
+        const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+        const w = [];
+        for (let i = 0; i < text.length; i++) {
+          let k = 0.7 + rnd() * 0.6;
+          const prev = text[i - 1];
+          if (prev === " ") k *= 1.25;
+          if (prev === "." || prev === ",") k *= 2.2;
+          w.push(k);
+        }
+        const sum = w.reduce((a, b) => a + b, 0);
+        let acc = 0;
+        return w.map((k) => from + ((acc += k) / sum) * (to - from));
+      }
+      const typed = (keys, t) => {
+        let n = 0;
+        while (n < keys.length && keys[n] <= t) n++;
+        return n;
+      };
+      const blink = (t, lastKey) => t - lastKey < 0.45 || (t - lastKey) % 1.06 < 0.56;
+      const between = (t, a, b) => t >= a && t < b;
+
+      // Seconds in the finished video, one per line
+      const T = {
+        start: 2.1, // the finished result until here, then the first step
+        clickTitle: 2.65,
+        typeTitle: [2.85, 3.85],
+        enter: 4.25,
+        typeBody: [4.45, 6.35],
+        line: 6.75,
+        typeImage: [6.95, 7.75],
+        clickImage: 8.45,
+        clickLibrary: 9.25,
+        clickPhoto: 10.1,
+        clickSelect: 10.85,
+        toPublish: 11.85,
+        clickPublish: 12.75,
+        published: 13.45,
+        clickView: 14.8,
+        live: 14.95, // the result again, as a visitor sees it
+        outro: 16.5,
+        end: 18,
+      };
+      // One big line per step: [words, from, to]. Two to four words; up to about 30 letters fits on two lines.
+      const heads = [
+        [vars.hook, 0, T.start],
+        ["Add a title", T.start, T.enter],
+        ["Write a bit", T.enter, T.line],
+        ["Add a photo", T.line, T.toPublish],
+        ["Hit Publish", T.toPublish, T.live],
+        [vars.doneLine, T.live, T.outro],
+        [vars.endLine, T.outro, T.end + 1],
+      ];
+      // The bars at the top, one per step: [from, to]
+      const bars = [[T.start, T.enter], [T.enter, T.line], [T.line, T.toPublish], [T.toPublish, T.published]];
+      const titleKeys = keyTimes(vars.postTitle, ...T.typeTitle, 7);
+      const bodyKeys = keyTimes(vars.postBody, ...T.typeBody, 21);
+      const slashKeys = keyTimes("/image", ...T.typeImage, 5);
+      const TITLE = ".editor-post-title", PARA = "p.wp-block-paragraph";
+
+      let render = () => {};
+      const tl = gsap.timeline({ paused: true, onUpdate: () => render(tl.time()) });
+      render = (t) => {
+        const nT = typed(titleKeys, t), nB = typed(bodyKeys, t), nS = typed(slashKeys, t);
+        let now = "live";
+        if (t >= T.start) now = nT ? "title" : "empty";
+        if (t >= T.enter) now = nB ? "paragraph" : "paragraph-empty";
+        if (t >= T.line) now = nS ? "slash-" + (nS - 1) : "line";
+        if (t >= T.clickImage + 0.08) now = "placeholder";
+        if (t >= T.clickLibrary + 0.08) now = "library";
+        if (t >= T.clickPhoto + 0.08) now = "picked";
+        if (t >= T.clickSelect + 0.08) now = "image";
+        if (t >= T.published) now = "published";
+        if (t >= T.live) now = "live";
+        for (const n in screens) screens[n].style.visibility = n === now ? "visible" : "hidden";
+        write(find(canvas("title"), TITLE), vars.postTitle.slice(0, nT), blink(t, nT ? titleKeys[nT - 1] : T.clickTitle));
+        write(find(canvas("paragraph"), PARA), vars.postBody.slice(0, nB), blink(t, nB ? bodyKeys[nB - 1] : T.enter));
+        // Every later screen says what was typed, so the words can change without copying the screens again
+        for (const n in screens) {
+          if (n === "empty" || n === "title") continue;
+          const doc = n === "live" ? page(n) : canvas(n);
+          label(find(doc, n === "live" ? ".wp-block-post-title" : TITLE), vars.postTitle);
+          label(find(page(n), ".editor-document-bar__post-title"), vars.postTitle);
+          if (n !== "paragraph" && n !== "paragraph-empty") label(find(doc, n === "live" ? ".wp-block-post-content p" : PARA), vars.postBody);
+        }
+        // The Publish button shows busy while the post goes out
+        const go = find(page("image"), ".editor-header__settings .editor-post-publish-button__button");
+        if (go) { const busy = t >= T.clickPublish + 0.08; go.classList.toggle("is-busy", busy); label(go, busy ? "Publishing\u2026" : "Publish"); }
+        const text = between(t, T.clickTitle - 0.12, T.typeImage[1] + 0.1);
+        $("#rs-arrow").style.display = text ? "none" : "block";
+        $("#rs-ibeam").style.display = text ? "block" : "none";
+      };
+
+      // Big lines: cut in with a small rise, so the change of step is felt
+      heads.forEach(([words, a, b], i) => {
+        const h = document.createElement("div");
+        h.className = "rs-head" + (words.length > 14 ? " two" : "");
+        h.appendChild(document.createElement("span")).textContent = words;
+        $("#rs-heads").appendChild(h);
+        if (i === 0) tl.set(h, { opacity: 1 }, 0);
+        else tl.fromTo(h, { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.28, ease: "power3.out", immediateRender: false }, a);
+        tl.set(h, { opacity: 0 }, b);
+      });
+      // Each bar fills while its step runs; all are full while the finished result is showing
+      bars.forEach(([from, to]) => {
+        const b = $("#rs-steps").appendChild(document.createElement("i")).appendChild(document.createElement("b"));
+        tl.set(b, { scaleX: 1 }, 0);
+        tl.set(b, { scaleX: 0 }, T.start);
+        tl.fromTo(b, { scaleX: 0 }, { scaleX: 1, duration: to - from, ease: "none", immediateRender: false }, Math.max(from, T.start + 0.01));
+      });
+
+      // Pointer
+      const P = {
+        rest: { x: 620, y: 760 }, title: at("empty", "title", 0.3, 0.5), side: { x: 700, y: 800 },
+        image: at("slash-5", "option", 0.55, 0.6), library: at("placeholder", "library", 0.6, 0.55), photo: at("library", "photo", 0.6, 0.5),
+        select: at("picked", "select", 0.5, 0.55), publish: at("image", "publish", 0.5, 0.6),
+        view: at("published", "view", 0.5, 0.55),
+      };
+      const glide = (from, to, start, duration, ease = "power2.inOut") => tl.fromTo("#rs-pointer", { x: from.x, y: from.y }, { x: to.x, y: to.y, duration, ease, immediateRender: false }, start);
+      const press = (time, p) => {
+        tl.fromTo("#rs-pointer", { scale: 1 }, { scale: 0.8, duration: 0.07, ease: "power2.in", yoyo: true, repeat: 1, immediateRender: false }, time - 0.02);
+        tl.set("#rs-ripple", { x: p.x, y: p.y }, time);
+        tl.fromTo("#rs-ripple", { scale: 0.25, opacity: 1 }, { scale: 1.4, opacity: 0, duration: 0.45, ease: "power2.out", immediateRender: false }, time);
+      };
+      tl.set("#rs-ripple", { opacity: 0 }, 0);
+      tl.set("#rs-pointer", { opacity: 0, x: P.rest.x, y: P.rest.y }, 0);
+      tl.set("#rs-pointer", { opacity: 1 }, T.start);
+      glide(P.rest, P.title, T.start + 0.05, 0.42);
+      press(T.clickTitle, P.title);
+      glide(P.title, P.side, T.typeTitle[0] + 0.1, 0.6);
+      // Arrive just before the click
+      const reach = (from, to, click, duration) => glide(from, to, click - duration - 0.06, duration);
+      reach(P.side, P.image, T.clickImage, 0.6);
+      press(T.clickImage, P.image);
+      reach(P.image, P.library, T.clickLibrary, 0.55);
+      press(T.clickLibrary, P.library);
+      reach(P.library, P.photo, T.clickPhoto, 0.55);
+      press(T.clickPhoto, P.photo);
+      reach(P.photo, P.select, T.clickSelect, 0.5);
+      press(T.clickSelect, P.select);
+      reach(P.select, P.publish, T.clickPublish, 0.6);
+      press(T.clickPublish, P.publish);
+      reach(P.publish, P.view, T.clickView, 0.7);
+      press(T.clickView, P.view);
+      tl.set("#rs-pointer", { opacity: 0 }, T.live);
+      tl.set("#rs-ripple span", { opacity: 0 }, T.live); // the click belongs to the screen it was on
+
+      // Camera: move in close on the smallest things, never past the edge of the window
+      const shot = (p, s) => ({ scale: s, x: Math.min(0, Math.max(W * (1 - s), W / 2 - p.x * s)), y: Math.min(0, Math.max(H * (1 - s), H / 2 - p.y * s)) });
+      const wide = { scale: 1, x: 0, y: 0 };
+      const push = (from, to, start, duration = 0.45) => tl.fromTo("#rs-cam", from, { ...to, duration, ease: "power3.inOut", immediateRender: false }, start);
+      const writing = shot({ x: 0, y: 380 }, 1.45), button = shot({ x: W, y: 0 }, 1.45);
+      tl.set("#rs-cam", wide, 0);
+      tl.fromTo("#rs-cam", wide, { ...shot({ x: W / 2, y: 800 }, 1.06), duration: T.start, ease: "none" }, 0);
+      tl.set("#rs-cam", wide, T.start);
+      push(wide, writing, T.clickTitle - 0.1);
+      push(writing, wide, T.enter - 0.05);
+      push(wide, button, T.toPublish + 0.1);
+      push(button, wide, T.published - 0.1, 0.4);
+      // The finished post arrives with a small pop, then holds where the video began, so it loops cleanly
+      tl.fromTo("#rs-window", { scale: 0.95 }, { scale: 1, duration: 0.5, ease: "back.out(2.2)", immediateRender: false }, T.live);
+
+      tl.to({}, { duration: 0.01 }, T.end - 0.01);
+      render(0);
+      // The first frame shows a copied screen, so draw again as each copy finishes loading
+      document.querySelectorAll(".rs-screen").forEach((f) => f.addEventListener("load", () => render(tl.time())));
+      window.__timelines = window.__timelines || {};
+      window.__timelines["short"] = tl;
+    })();
+  </script>
+</template>
