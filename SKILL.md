@@ -263,7 +263,12 @@ scene to match.
   Up to about 30 letters fits, on two lines. `bars` has one entry per step.
 - End on the same screen it opened on, so it loops without a jump.
 - Add clicks and typing as under Sound, and suggest music: a silent Short
-  feels unfinished.
+  feels unfinished. With music, put the changes of step on the beat as well as
+  the clicks. The names are the template's own, from `T`:
+
+  ```bash
+  node <this skill>/kit/beats.mjs <demo> --moments start,clickTitle,enter,line,clickImage,clickLibrary,clickPhoto,clickSelect,toPublish,clickPublish,published,clickView,live,outro
+  ```
 
 **What is different in a narrow window:**
 
