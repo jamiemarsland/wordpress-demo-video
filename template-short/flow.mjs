@@ -30,7 +30,8 @@ async function stockLibrary(page) {
     const sky = g.createLinearGradient(0, 0, 0, 900);
     sky.addColorStop(0, "#f6b26b"); sky.addColorStop(0.6, "#f9d9a8"); sky.addColorStop(1, "#fbeedb");
     g.fillStyle = sky; g.fillRect(0, 0, 1600, 900);
-    g.fillStyle = "#fff4d6"; g.beginPath(); g.arc(1150, 330, 110, 0, 7); g.fill();
+    // The sun sits near the middle, because the media window shows the picture as a square cut from its centre
+    g.fillStyle = "#fff4d6"; g.beginPath(); g.arc(960, 330, 110, 0, 7); g.fill();
     const hill = (col, y, a, f, p) => {
       g.fillStyle = col; g.beginPath(); g.moveTo(0, 900);
       for (let x = 0; x <= 1600; x += 10) g.lineTo(x, y + Math.sin(x * f + p) * a + Math.sin(x * f * 2.3 + p) * a * 0.3);
@@ -79,6 +80,8 @@ export default async function ({ page, snap, openEditor }) {
   await library.click();
   const photo = page.locator(`.media-modal .attachment:has(img[src*="${PHOTO}"])`);
   await photo.waitFor({ timeout: 30000 });
+  // On a narrow screen WordPress cuts off the top of a chosen picture's frame and tick, so the list gets a little room
+  await page.addStyleTag({ content: ".media-modal .attachments-wrapper .attachments{padding-top:16px!important}" });
   await page.waitForTimeout(1200);
   await snap("library", { photo });
   await photo.click();
