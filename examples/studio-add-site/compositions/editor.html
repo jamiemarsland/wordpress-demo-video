@@ -298,7 +298,7 @@
     data-composition-id="editor"
     data-width="1920"
     data-height="1080"
-    data-composition-variables='[{"id": "brandColor", "type": "color", "label": "Brand colour", "default": "#3858e9"}, {"id": "brandDeep", "type": "color", "label": "Brand colour, darker end of the background", "default": "#1a2f9e"}, {"id": "videoTitle", "type": "string", "label": "Opening title", "default": "Add a site in WordPress Studio"}, {"id": "videoKicker", "type": "string", "label": "Line under the opening title", "default": "A local WordPress site in seconds"}, {"id": "endTitle", "type": "string", "label": "Closing line", "default": "Your turn."}, {"id": "endLink", "type": "string", "label": "Closing link", "default": "developer.wordpress.com/studio"}, {"id": "siteName", "type": "string", "label": "Site name", "default": "Atlas & Ink"}, {"id":"zoom","type":"enum","label":"Camera zooms","options":[{"value":"none","label":"None"},{"value":"calm","label":"Calm"},{"value":"standard","label":"Standard"},{"value":"lively","label":"Lively"}],"default":"standard"}, {"id":"frame","type":"enum","label":"How WordPress sits in the picture","options":[{"value":"window","label":"Window on the brand background"},{"value":"full","label":"Full screen, camera still"},{"value":"selected","label":"Selected object on white"}],"default":"window"},{"id":"frameLabel","type":"string","label":"Tag under the window, with frame set to selected","default":"WordPress Studio"}]'
+    data-composition-variables='[{"id": "brandColor", "type": "color", "label": "Brand colour", "default": "#3858e9"}, {"id": "brandDeep", "type": "color", "label": "Brand colour, darker end of the background", "default": "#1a2f9e"}, {"id": "videoTitle", "type": "string", "label": "Opening title", "default": "Add a site in WordPress Studio"}, {"id": "videoKicker", "type": "string", "label": "Line under the opening title", "default": "A local WordPress site in seconds"}, {"id": "endTitle", "type": "string", "label": "Closing line", "default": "Your turn."}, {"id": "endLink", "type": "string", "label": "Closing link (left out when empty)", "default": ""}, {"id": "siteName", "type": "string", "label": "Site name", "default": "Atlas & Ink"}, {"id":"zoom","type":"enum","label":"Camera zooms","options":[{"value":"none","label":"None"},{"value":"calm","label":"Calm"},{"value":"standard","label":"Standard"},{"value":"lively","label":"Lively"}],"default":"standard"}, {"id":"frame","type":"enum","label":"How WordPress sits in the picture","options":[{"value":"window","label":"Window on the brand background"},{"value":"full","label":"Full screen, camera still"},{"value":"selected","label":"Selected object on white"}],"default":"window"},{"id":"frameLabel","type":"string","label":"Tag under the window, with frame set to selected","default":"WordPress Studio"}]'
   >
     <div id="rs-view" class="clip" data-start="0" data-duration="18" data-track-index="0">
       <div id="rs-bg"></div>
@@ -333,7 +333,7 @@
       <div class="rs-card" id="rs-outro">
         <img src="assets/brand/logo.svg" alt="" />
         <h1 id="rs-outro-title">Your turn.</h1>
-        <p id="rs-outro-link">wordpress.com</p>
+        <p id="rs-outro-link"></p>
       </div>
     </div>
   </div>
@@ -358,7 +358,7 @@
           videoTitle: "Add a site in WordPress Studio",
           videoKicker: "A local WordPress site in seconds",
           endTitle: "Your turn.",
-          endLink: "developer.wordpress.com/studio",
+          endLink: "",
           siteName: "Atlas & Ink",
         },
         hostVars,
@@ -379,6 +379,7 @@
       $("#rs-intro-kicker").textContent = vars.videoKicker;
       $("#rs-outro-title").textContent = vars.endTitle;
       $("#rs-outro-link").textContent = vars.endLink;
+      $("#rs-outro-link").style.display = vars.endLink ? "" : "none"; // no link, no gap
 
       /* ── The copied screens ──────────────────────────────────────────────── */
       const captured = (window.__captured && window.__captured["studio-add-site"]) || { states: [] };
