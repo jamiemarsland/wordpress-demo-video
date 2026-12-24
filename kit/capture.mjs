@@ -236,6 +236,13 @@ export async function run(flowFile, outArg) {
     browser = await chromium.launch({ executablePath: findChrome() });
     context = await browser.newContext({ viewport: view, deviceScaleFactor: 2 });
     page = await context.newPage();
+    // Leaving an editor with unsaved changes asks "Leave site?", and the next goto waits on it for ever. A demo
+    // never needs that answer, so it is always yes. Other dialogs are dismissed as Playwright would, unless the
+    // flow listens for them itself.
+    page.on("dialog", (d) => {
+      if (d.type() === "beforeunload") return d.accept().catch(() => {});
+      if (page.listenerCount("dialog") === 1) d.dismiss().catch(() => {});
+    });
   }
   const fileCache = new Map();
   const states = [];

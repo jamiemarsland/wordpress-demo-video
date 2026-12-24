@@ -111,7 +111,10 @@ install software for them without asking.
 
    A zoom carries on while the next steps play, and comes back out after
    `seconds`; `hold: true` waits for it. A zoom never starts until the one
-   before has come back out, so two in a row do not bounce.
+   before has come back out, so two in a row do not bounce. Leave `hold` off
+   when the next step types or clicks inside the zoomed area: with `hold`, that
+   step waits until the camera has pulled back out, so the typing is seen
+   small.
 
    After changing only `steps.mjs`, re-render without copying the screens
    again: `make.sh --scene <demo folder>` (about 40 seconds). `VIDEO=demo.mp4`
@@ -204,11 +207,25 @@ install software for them without asking.
   of clicking a button the video can't show.
 - **Flows must be safe to run twice.** `make.sh` is run again for every
   change, often on the same WordPress. Setup that adds something (a picture,
-  a page, a plugin) checks whether it is already there first, as `uploadMedia` in `kit/helpers.mjs` does. A flow whose result cannot be
+  a page, a plugin) checks whether it is already there first, as `uploadMedia`
+  and `ensurePost` in `kit/helpers.mjs` do. What a run publishes stays: next
+  run it shows up in post lists, on the front page and in the Site Editor's
+  preview. Start the flow with `removePosts(page, [the titles it makes])`. A flow whose result cannot be
   repeated (a second post with the same title gets a different address, a
   plugin is already installed) either undoes it at the start, or needs a
   fresh WordPress: stop the test WordPress, start it again, and say so in a
   comment at the top of the flow.
+- **A plugin the demo needs** (a Gutenberg release, WooCommerce) goes in when
+  the test WordPress starts, not on screen unless the person asks for the
+  install to be shown:
+
+  ```bash
+  echo '{ "steps": [ { "step": "installPlugin", "pluginData": { "resource": "wordpress.org/plugins", "slug": "gutenberg" } } ] }' > blueprint.json
+  npx @wp-playground/cli@latest server --port=9400 --login --blueprint=blueprint.json
+  ```
+
+  That installs and activates the current release. Check its version on the
+  Plugins screen before capturing, and say it in the report.
 - **Another language.** Start the test WordPress in that language and
   WordPress draws its own translated screens:
 
@@ -233,6 +250,10 @@ install software for them without asking.
   your report that the pictures are stand-ins. Setup steps are not snapped.
 - `openEditor` works for the post editor and the site editor
   (`/wp-admin/site-editor.php?canvas=edit`). It dismisses the welcome guides.
+  To open a post or page that already exists, pass its edit path:
+  `openEditor("/wp-admin/post.php?post=" + id + "&action=edit")`, or
+  `openEditor(post.edit)` with what `ensurePost` returned. Leaving an editor
+  with unsaved changes is fine: the capture answers "Leave site?" itself.
 - **Publishing is one click.** `openEditor` turns off WordPress's "Are you
   ready to publish?" step, so the demo does not press Publish twice. If the
   person wants that step shown, pass `prepublish: true`.
@@ -250,7 +271,10 @@ install software for them without asking.
   between copies it flashes on and off in the video, and right after a block
   is inserted it lands over the title. Call `steadyToolbar(page)` from
   `kit/helpers.mjs` as soon as the first block is inserted, with a comment
-  saying so.
+  saying so. It hides the whole toolbar, so for a step that clicks a toolbar
+  button (Add caption, Align), call `steadyToolbar(page, false)` before that
+  step and `steadyToolbar(page)` straight after it, so the toolbar is not left
+  over the block in later shots.
 - **A field that already holds something** (a 5 in a Radius box): a click does
   not select it, so typing adds to it ("524"). Use `fillField(page, field, text)`.
   In the scene, type into that field as usual: it shows the old value until
@@ -292,9 +316,18 @@ install software for them without asking.
     may start on another theme ("Ipsum"), and the REST API cannot switch one.
   - `resetStyles(page)`: setup. Puts colours and fonts back as the theme made
     them, so a flow that changes Styles can run twice.
-  - `siteEditor(page, WP)`: open the Site Editor at its menu (Styles,
-    Navigation, Pages). Use it instead of `openEditor`, which waits for an
-    editing canvas the menu does not have.
+  - `siteEditor(page, WP, { site, user })`: open the Site Editor at its menu
+    (Styles, Navigation, Pages). Use it instead of `openEditor`, which waits
+    for an editing canvas the menu does not have. Give it the same `site` and
+    `user` as `openEditor`, or its preview shows "My WordPress Website".
+    `siteIdentity(page, { site, user })` sets them for any other screen.
+  - `ensurePost(page, { title, content, type, status, featured })`: setup. A
+    post or page the demo needs before it starts, found by title so it is made
+    once. `content` is block markup; `featured` a media id from `uploadMedia`.
+    Returns `{ id, link, edit }`.
+  - `removePosts(page, ["Opening hours"])`: setup. Deletes what earlier runs
+    published, for good. `{ type: "pages" }` for pages; `{ all: true, keep:
+    [...] }` clears every post but those (and "Hello world!" with them).
   - `openStyles(page)`: the Site Editor's Styles. It remembers a panel left
     open last time, and clicking Styles would then close it.
   - `setPaletteColor(page, snap, "Accent 1", "#E5482D", as)`: Colors, Edit

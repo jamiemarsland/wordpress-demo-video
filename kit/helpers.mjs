@@ -1,6 +1,6 @@
 // Small, tested pieces for flows in the block editor (WordPress 7.x). Import what a flow needs:
 //   import { away, uploadMedia, pickFromLibrary, sidebarTab, openPanel, fillField, steadyToolbar,
-//            inserterShot, pickColor, frontPage } from "<this skill>/kit/helpers.mjs";
+//            inserterShot, pickColor, frontPage, ensurePost, removePosts } from "<this skill>/kit/helpers.mjs";
 // Each one does a real step the way a person would. None of them fakes a screen.
 import fs from "node:fs";
 import path from "node:path";
@@ -95,7 +95,9 @@ export async function fillField(page, field, text, delay = 30) {
 }
 
 // The block toolbar floats over the content and comes and goes with the script's mouse, so between copies it
-// flashes on and off. Call this once the demo moves to the sidebar (and say so in a comment). Pass false to show it again.
+// flashes on and off, and right after a block is inserted it lands over the title. Call this as soon as the first
+// block is inserted (and say so in a comment). It hides the whole toolbar: for a step that clicks a toolbar button
+// (Add caption, Align), show it with steadyToolbar(page, false), snap that step, then call steadyToolbar(page) again.
 export async function steadyToolbar(page, hide = true) {
   await page.evaluate((hide) => {
     let s = document.getElementById("demo-steady-toolbar");
@@ -186,13 +188,28 @@ export async function resetStyles(page) {
   });
 }
 
+// Set the site title and your name, as setup (not snapped). openEditor and siteEditor call it for you when given
+// { site, user }; call it yourself before a wp-admin or front-of-site screen that shows them. Needs wp.apiFetch.
+export async function siteIdentity(page, { site, user } = {}) {
+  if (!site && !user) return;
+  await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 90000 });
+  await page.evaluate(async ({ site, user }) => {
+    if (site) await wp.apiFetch({ path: "/wp/v2/settings", method: "POST", data: { title: site } });
+    if (user) await wp.apiFetch({ path: "/wp/v2/users/me", method: "POST", data: { name: user, nickname: user, first_name: user.split(" ")[0], last_name: user.split(" ").slice(1).join(" ") } });
+  }, { site, user });
+}
+
 // Open the Site Editor at its menu (Styles, Navigation, Pages...), with the welcome guides off. Use this, not
 // openEditor: openEditor waits for the editing canvas, which the menu view does not have until you open a page or
 // template (openEditor(".../site-editor.php?canvas=edit") is for editing a template directly).
-export async function siteEditor(page, WP, path = "/wp-admin/site-editor.php") {
+// { site, user } set the site title and your name, as openEditor's do, so the Site Editor's preview and menu don't
+// show "My WordPress Website" and "admin". siteEditor(page, WP, { site, user }) also works, without a path.
+export async function siteEditor(page, WP, path = "/wp-admin/site-editor.php", { site, user } = {}) {
+  if (typeof path === "object") ({ site, user } = path), (path = "/wp-admin/site-editor.php");
   await page.goto(WP + path, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.wp && wp.data && wp.data.dispatch("core/preferences"), null, { timeout: 90000 });
   await page.evaluate(() => { const s = wp.data.dispatch("core/preferences").set; for (const sc of ["core/edit-site", "core/edit-post"]) for (const k of ["welcomeGuide", "welcomeGuideStyles", "welcomeGuidePage", "welcomeGuideTemplate"]) s(sc, k, false); });
+  await siteIdentity(page, { site, user });
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".edit-site-sidebar-navigation-item, .edit-site-layout__sidebar").first().waitFor({ timeout: 90000 });
   await page.waitForTimeout(2000); await page.keyboard.press("Escape").catch(() => {});
@@ -277,4 +294,42 @@ export async function quickInsert(page, snap, appender, block = "Paragraph", as 
   await item.waitFor({ timeout: 15000 });
   await away(page); await snap(as, { item, appender }, { hover: false });
   await item.click(); await page.waitForTimeout(700);
+}
+
+// ── Posts and pages as setup ─────────────────────────────────────────────────────────────────────────────────
+
+// Make a post or page the demo needs before it starts (setup, not snapped), or bring back the one an earlier run
+// made: it is found by its exact title, in any status, and its content set again, so this is safe to run twice.
+// type: "posts" or "pages" (or another REST type). content is block markup, e.g. '<!-- wp:paragraph --><p>Hi</p>
+// <!-- /wp:paragraph -->'. featured: a media id (from uploadMedia), or 0 for none. Returns { id, link, edit }, where
+// edit is the path for openEditor: await openEditor(post.edit) opens it in the editor.
+// Call it from any wp-admin or editor page (it needs wp.apiFetch).
+export async function ensurePost(page, { type = "posts", title, content = "", status = "publish", featured, ...more } = {}) {
+  await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 90000 });
+  return page.evaluate(async ({ type, title, content, status, featured, more }) => {
+    const found = (await wp.apiFetch({ path: `/wp/v2/${type}?search=${encodeURIComponent(title)}&status=any&context=edit&per_page=100` }))
+      .filter((p) => (p.title.raw || "").trim() === title.trim());
+    const data = { title, content, status, ...more };
+    if (featured !== undefined) data.featured_media = featured;
+    const post = await wp.apiFetch({ path: `/wp/v2/${type}` + (found[0] ? "/" + found[0].id : ""), method: "POST", data });
+    // Two of the same title make the demo show both, so any extra ones go
+    for (const p of found.slice(1)) await wp.apiFetch({ path: `/wp/v2/${type}/${p.id}?force=true`, method: "DELETE" });
+    return { id: post.id, link: post.link, edit: `/wp-admin/post.php?post=${post.id}&action=edit` };
+  }, { type, title, content, status, featured, more });
+}
+
+// Delete what earlier runs left behind (setup, not snapped), for good, not to the trash: a post the demo publishes
+// shows up again next run in lists, the Site Editor's preview and the front page. Pass the titles the flow makes:
+// removePosts(page, ["Opening hours"]). { type: "pages" } for pages. { all: true, keep: ["Garden"] } deletes every
+// post of that type except those, which also clears WordPress's own "Hello world!". Returns how many went.
+export async function removePosts(page, titles = [], { type = "posts", all = false, keep = [] } = {}) {
+  await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 90000 });
+  return page.evaluate(async ({ titles, type, all, keep }) => {
+    const list = await wp.apiFetch({ path: `/wp/v2/${type}?status=any&context=edit&per_page=100` });
+    const trashed = await wp.apiFetch({ path: `/wp/v2/${type}?status=trash&context=edit&per_page=100` }).catch(() => []);
+    const name = (p) => (p.title.raw || "").trim();
+    const gone = [...list, ...trashed].filter((p) => all ? !keep.includes(name(p)) : titles.includes(name(p)));
+    for (const p of gone) await wp.apiFetch({ path: `/wp/v2/${type}/${p.id}?force=true`, method: "DELETE" });
+    return gone.length;
+  }, { titles, type, all, keep });
 }
