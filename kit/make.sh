@@ -2,6 +2,8 @@
 # Make (or remake) a demo video from a running WordPress.
 #   make.sh <demo folder>            copy the screens, check, render and audit
 #   make.sh --capture <demo folder>  copy the screens only (to see them and their places before writing the scene)
+#   make.sh --explore <demo folder> run the flow and list what is on each screen it snaps (names, locators, a
+#                                    numbered screenshot) in <demo folder>/explore/. Copies nothing. Use it on a screen you don't know.
 #   make.sh --scene <demo folder>    no new copy: write the scene from steps.mjs, check, render and audit
 #   VIDEO=<name>.mp4 names the video (default <folder>.mp4)
 # Copies the screens the demo's flow.mjs asks for, checks the copies against the live screens,
@@ -9,7 +11,7 @@
 # and audits it for flashes, blinks, judder and loudness.
 set -e
 KIT="$(cd "$(dirname "$0")" && pwd)"
-ONLY_CAPTURE=""; ONLY_SCENE=""; [ "$1" = "--capture" ] && { ONLY_CAPTURE=1; shift; }; [ "$1" = "--scene" ] && { ONLY_SCENE=1; shift; }
+ONLY_CAPTURE=""; ONLY_SCENE=""; EXPLORE_ONLY=""; [ "$1" = "--explore" ] && { EXPLORE_ONLY=1; shift; }; [ "$1" = "--capture" ] && { ONLY_CAPTURE=1; shift; }; [ "$1" = "--scene" ] && { ONLY_SCENE=1; shift; }
 PROJECT="$(cd "$1" 2>/dev/null && pwd)" || { echo "usage: make.sh <demo folder>"; exit 1; }
 [ -f "$PROJECT/flow.mjs" ] || { echo "No flow.mjs in $PROJECT"; exit 1; }
 WP="${WP_URL:-http://127.0.0.1:${PORT:-9400}}"
@@ -30,6 +32,12 @@ else
 fi
 [ -d "$KIT/node_modules/playwright-core" ] || (cd "$KIT" && npm install --silent)
 
+if [ -n "$EXPLORE_ONLY" ]; then
+  rm -rf "$PROJECT/explore"
+  EXPLORE=1 node "$KIT/capture.mjs" "$PROJECT/flow.mjs" || true
+  echo "What is on each screen: $PROJECT/explore/explore-<snap name>.txt and .png (and explore-failed.* if the flow broke)."
+  exit 0
+fi
 NAME=$(node -e "import('file://$PROJECT/flow.mjs').then(m => console.log(m.name))")
 OUT="$PROJECT/assets/captured/$NAME"
 # The video must load the screens this flow copies. A new demo starts as a copy of another, and a flow that was

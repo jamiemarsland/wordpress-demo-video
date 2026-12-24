@@ -14,6 +14,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile, rm } from "node:fs/promises";
 import { existsSync, readdirSync } from "node:fs";
 import { findChrome } from "./chrome.mjs";
+import { explore as exploreScreen } from "./explore.mjs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -210,7 +211,8 @@ const FREEZE = "*,*::before,*::after{animation-duration:0.001s!important;animati
 
 export async function run(flowFile, outArg) {
   const flow = await import(pathToFileURL(path.resolve(flowFile)).href);
-  const outDir = path.resolve(outArg || flow.out || path.join("captured", flow.name));
+  // Exploring copies nothing, so it leaves the demo's real copies alone
+  const outDir = process.env.EXPLORE ? path.join(path.dirname(path.resolve(flowFile)), "explore", "run") : path.resolve(outArg || flow.out || path.join("captured", flow.name));
   // Only ever clear a folder that an earlier copy made
   if (existsSync(outDir) && readdirSync(outDir).length && !existsSync(path.join(outDir, "states.json"))) {
     throw new Error("Refusing to overwrite " + outDir + ": it is not a folder of copied screens.");
@@ -305,8 +307,19 @@ export async function run(flowFile, outArg) {
   // marks: named places on the screen (Playwright locators) the video's pointer will go to
   // hover: false leaves out the look of whatever the mouse is over or the keyboard is in (use it when the script's
   // mouse was left somewhere the video's pointer will not be)
+  // What is on the screen and how to click it (see explore.mjs). Saved in the demo's explore/ folder.
+  const exploreDir = path.join(path.dirname(path.resolve(flowFile)), "explore");
+  const explore = (label = "screen") => exploreScreen(page, label, { dir: exploreDir });
+  const exploring = !!process.env.EXPLORE;
   async function snap(name, marks = {}, { hover = true } = {}) {
     await page.waitForTimeout(350);
+    // make.sh --explore: no copy, only the list of what is on each screen the flow snaps
+    if (exploring) {
+      for (const [key, loc] of Object.entries(marks)) if (!(await loc.first().boundingBox({ timeout: 4000 }).catch(() => null))) console.warn("  no place found for", key, "in", name);
+      await explore(name);
+      states.push({ name, marks: {} });
+      return;
+    }
     // Let fonts finish loading and the screen draw once more, so two runs copy the same thing
     await page.evaluate(() => Promise.all([document.fonts.ready, new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))])).catch(() => {});
     const places = {};
@@ -400,25 +413,28 @@ export async function run(flowFile, outArg) {
     return { from: a, to: b, steps: log, snaps };
   }
 
+  // patterns: true keeps the "Choose a pattern" window that a new page opens with (off by default).
   // prepublish: true keeps WordPress's "Are you ready to publish?" step. It is off by default, so Publish is one click.
   // preferences: the editor's own Preferences, by their WordPress names, e.g. { fixedToolbar: true, focusMode: true,
   // distractionFree: true, showBlockBreadcrumbs: false, showListViewByDefault: true }. A name with a slash sets another
   // group, e.g. { "core/edit-post/fullscreenMode": false }.
-  async function openEditor(urlPath, { site, user, prepublish = false, preferences = {} } = {}) {
+  async function openEditor(urlPath, { site, user, prepublish = false, patterns = false, preferences = {} } = {}) {
     await page.goto(WP + urlPath, { waitUntil: "domcontentloaded" });
     await page.waitForSelector(".editor-header", { timeout: 90000 });
     // The editor's own settings: no welcome guides, one-click publishing, and whatever the flow asked for
-    const settings = () => page.evaluate(({ prepublish, preferences }) => {
+    const settings = () => page.evaluate(({ prepublish, patterns, preferences }) => {
       const set = wp.data.dispatch("core/preferences").set;
       for (const scope of ["core/edit-post", "core/edit-site"]) {
         for (const key of ["welcomeGuide", "welcomeGuideStyles", "welcomeGuidePage", "welcomeGuideTemplate"]) set(scope, key, false);
       }
       set("core", "isPublishSidebarEnabled", !!prepublish);
+      // A new page opens a "Choose a pattern" window over the editor; a demo starts from a blank page unless it asks
+      set("core", "enableChoosePatternModal", !!patterns);
       for (const [name, value] of Object.entries(preferences)) {
         const cut = name.lastIndexOf("/");
         set(cut < 0 ? "core" : name.slice(0, cut), name.slice(cut + 1), value);
       }
-    }, { prepublish, preferences });
+    }, { prepublish, patterns, preferences });
     await settings();
     await page.evaluate(async ({ site, user }) => {
       if (site) await wp.apiFetch({ path: "/wp/v2/settings", method: "POST", data: { title: site } });
@@ -436,7 +452,12 @@ export async function run(flowFile, outArg) {
 
   console.log("Capturing", flow.name, "from", app ? app.connect : WP);
   try {
-    data = (await flow.default({ page, snap, drag, openEditor, WP })) || null;
+    data = (await flow.default({ page, snap, drag, openEditor, explore, WP })) || null;
+  } catch (e) {
+    // Show what was on the screen when it broke: the names and locators that would have worked
+    console.error("\nThe flow stopped: " + (e.message || e).split("\n")[0]);
+    if (!app) await explore("failed").catch((x) => console.error("  (could not list the screen: " + x.message + ")"));
+    throw e;
   } finally {
     const wpVersion = await page.evaluate(() => (document.body.className.match(/version-([\d-]+)/) || [])[1] || "").catch(() => "");
     const summary = { name: flow.name, viewport: view, wordpress: wpVersion.replace(/-/g, "."), states, data };

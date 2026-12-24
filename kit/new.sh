@@ -7,9 +7,10 @@ KIT="$(cd "$(dirname "$0")" && pwd)"
 FROM=template; SCENE=editor
 [ "$1" = "--short" ] && { FROM=template-short; SCENE=short; shift; }
 [ -n "$1" ] || { echo "usage: new.sh [--short] <new demo folder>"; exit 1; }
-[ -e "$1" ] && { echo "$1 already exists"; exit 1; }
-mkdir -p "$(dirname "$1")"
-cp -R "$KIT/../$FROM" "$1"
+# An empty folder (made by hand first) is fine; one with anything in it is left alone
+[ -e "$1" ] && [ -n "$(ls -A "$1" 2>/dev/null)" ] && { echo "$1 already exists and is not empty"; exit 1; }
+mkdir -p "$1"
+cp -R "$KIT/../$FROM/." "$1"
 NAME="$(basename "$1")"
 ln -s "$KIT" "$1/.kit" # flows import the kit's helpers as "./.kit/helpers.mjs"
 sed -i.bak "s/wp-demo-real/$NAME/g" "$1/package.json" "$1/meta.json" && rm -f "$1"/*.bak

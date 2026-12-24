@@ -68,6 +68,25 @@ install software for them without asking.
    real clicks and real typing, and call `snap("name", { places })` at each
    moment the video needs a screen. Rules for flows are below.
 
+   **On a screen you don't know, explore it first: don't guess names or write
+   probe scripts.** Write the flow as far as you know it, with a `snap` where
+   you are unsure, and run `make.sh --explore <demo folder>` (about 15
+   seconds, copies nothing). For each snap it writes
+   `explore/explore-<snap>.txt`: every button, link, field, tab and menu item
+   that can be seen, grouped by where it sits (a window open on top, the top
+   bar, the sidebar, the block toolbar, the editor canvas), each with its exact
+   name, its state and a Playwright locator checked to find exactly that one,
+   plus the blocks in the canvas as a tree. `explore-<snap>.png` is the screen
+   with the same numbers drawn on. Copy the locators from it. Inside a flow,
+   `await explore("label")` does the same at any point. **When a flow fails,
+   the capture explores the screen it stopped on by itself**
+   (`explore/explore-failed.txt`): read it before changing anything, as it
+   usually shows the window that took the click or the real name of the
+   button. Things it has caught: a new page's "Choose a pattern" window
+   (`openEditor` now turns it off; `patterns: true` keeps it), the Columns
+   layout buttons ("Two columns; equal split"), and an empty column's +
+   ("Add block"), which shows only once the column is selected.
+
 4. **Write the scene as a list of steps** in `steps.mjs`, beside `flow.mjs`.
    Start from the template's own: `cp steps.example.mjs steps.mjs`.
    `make.sh` turns it into the scene (`kit/steps.mjs` works out every time, the
@@ -234,7 +253,8 @@ install software for them without asking.
 - **Helpers for the block editor** (WordPress 7.x), in `kit/helpers.mjs`.
   A new demo has a link to the kit, so a flow imports them as
   `import { away, uploadMedia } from "./.kit/helpers.mjs";`. Each does a real
-  step, tested on WordPress 7.2. Use them before writing your own selectors:
+  step, tested on WordPress 7.2. Use them before writing your own selectors
+  (and for anything they don't cover, take the selectors from `make.sh --explore`):
   - `away(page)`: move the mouse where it leaves no hover look.
   - `uploadMedia(page, file, { title, alt })`: put a picture from disk into the
     Media Library, once. Setup, not snapped.
