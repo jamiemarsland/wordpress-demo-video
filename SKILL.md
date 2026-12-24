@@ -148,7 +148,10 @@ install software for them without asking.
 6. **Audit it.** `make.sh` ends with `kit/audit.mjs`, which reports any
    screen on for under half a second (it reads as flicker), anything that
    changes and changes back, judder, and loudness. Fix every flash. Look at
-   each blink: a pointer passing is fine, text or a panel is not.
+   each blink: a pointer passing is fine, text or a panel is not. Changes
+   while the camera zooms (the picture sliding past) are left out by
+   themselves when the scene came from `steps.mjs`, which writes the zoom
+   times to `.camera-moves.json`; the audit says how many it left out.
 
 7. **Look before you reply.** `npx hyperframes snapshot --at <seconds>` in the
    demo folder at every moment you changed, and read the frames. A passing

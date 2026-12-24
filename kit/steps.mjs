@@ -175,6 +175,9 @@ for (const [key, id, el] of [["title", "videoTitle", "rs-intro-title"], ["kicker
   tpl = tpl.replace(new RegExp(`(<h1 id="${el}">|<p id="${el}">)[^<]*`), `$1${v.replace(/&/g, "&amp;").replace(/</g, "&lt;")}`);
 }
 fs.writeFileSync(sceneFile, tpl);
+// When the camera moves, for the audit: everything sliding during a zoom is motion, not a blink.
+// Each zoom moves twice, in at its start and out at its end; a slower zoom level stretches a 0.9 s move to 1.2 s.
+fs.writeFileSync(path.join(dir, ".camera-moves.json"), JSON.stringify(zooms.flatMap((z) => [[z[2], +(z[2] + 1.3).toFixed(2)], [z[3], +(z[3] + 1.3).toFixed(2)]])) + "\n");
 // The video's length, in the root too
 const ixFile = path.join(dir, "index.html");
 let ix = fs.readFileSync(ixFile, "utf8");
