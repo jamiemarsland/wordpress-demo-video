@@ -18,8 +18,10 @@ A demo is a folder with two files that matter:
 `kit/make.sh <demo folder>` does the rest: copy the screens, compare the copies
 with the live screens, say which screens changed since last time, check, render.
 
-Read the `hyperframes` skill before editing a scene. It holds the rules the
-renderer enforces. This skill only adds what is specific to WordPress demos.
+A demo written as a list of steps (`steps.mjs`) needs nothing more. Read the
+`hyperframes` skill only before editing a scene by hand: it holds the rules
+the renderer enforces, and its own workflow (Studio preview, story options) is
+for other kinds of video, not these demos.
 
 ## What the person needs installed
 
@@ -94,6 +96,12 @@ install software for them without asking.
    again: `make.sh --scene <demo folder>` (about 40 seconds). `VIDEO=demo.mp4`
    names the video; by default it is `<folder>.mp4`.
 
+   `steps.mjs` can also set the cards' words:
+   `export const card = { title: "…", kicker: "…", end: "Your turn." };`
+   (apostrophes are fine). A typed step can name its field by a place,
+   `{ type: "24", at: "radius" }`, instead of a selector: ids such as
+   `#inspector-input-control-2` change between copies.
+
    Other steps: `{ point: "place", on }` glides without clicking, and a typed
    step takes `start: ""` to begin from an empty box (a search field) and
    `seconds` to set its pace.
@@ -159,6 +167,9 @@ install software for them without asking.
   `kit/helpers.mjs` (not to 0,0: in wp-admin that is the WordPress logo, which
   opens its menu on hover), or
   pass `snap(name, places, { hover: false })` to leave these looks out.
+- **`hover: false` also drops focus**, and some WordPress panels are drawn
+  only while they have focus (the Site Editor's "Are you ready to save?"). Snap
+  those with focus kept: `saveSiteEditor` does.
 - **A menu or tooltip that opens on hover** needs its own snap: hover the
   thing with `locator.hover()`, wait for it to show, then snap.
 - **Flows must be safe to run twice.** `make.sh` is run again for every
@@ -206,9 +217,10 @@ install software for them without asking.
   inherit, or start a fresh WordPress.
 - **The block toolbar comes and goes with the mouse.** It floats over the
   content and shows or hides depending on where the script's mouse is, so
-  between copies it flashes on and off in the video. Once the demo moves on to
-  the sidebar, call `steadyToolbar(page)` from `kit/helpers.mjs`, with a
-  comment saying so.
+  between copies it flashes on and off in the video, and right after a block
+  is inserted it lands over the title. Call `steadyToolbar(page)` from
+  `kit/helpers.mjs` as soon as the first block is inserted, with a comment
+  saying so.
 - **A field that already holds something** (a 5 in a Radius box): a click does
   not select it, so typing adds to it ("524"). Use `fillField(page, field, text)`.
   In the scene, type into that field as usual: it shows the old value until
@@ -242,6 +254,21 @@ install software for them without asking.
     Background.
   - `frontPage(page, snap, url, as, places, y)`: the site as a visitor sees it,
     every picture loaded.
+  - `activateTheme(page, WP, "twentytwentyfive")`: setup. The test WordPress
+    may start on another theme ("Ipsum"), and the REST API cannot switch one.
+  - `resetStyles(page)`: setup. Puts colours and fonts back as the theme made
+    them, so a flow that changes Styles can run twice.
+  - `openStyles(page)`: the Site Editor's Styles. It remembers a panel left
+    open last time, and clicking Styles would then close it.
+  - `setPaletteColor(page, snap, "Accent 1", "#E5482D", as)`: Colors, Edit
+    palette, the colour, its hex typed.
+  - `saveSiteEditor(page, snap, as)`: the Site Editor saves in two steps; the
+    "Are you ready to save?" panel is drawn only while it has focus, so it is
+    snapped with focus kept.
+  - `pickGroupLayout(page, canvas, snap, "Group", as)`: a new Group block asks
+    for a layout first (Group, Row, Stack, Grid).
+  - `quickInsert(page, snap, appender, "Paragraph", as)`: the + inside an empty
+    block opens a small inserter, not a paragraph.
 - A flow can return data for the scene (see `examples/guided-prototype/flow.mjs`,
   which returns the theme's real colours). It lands in `states.js` as `data`.
 

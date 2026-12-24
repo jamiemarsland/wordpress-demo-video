@@ -126,6 +126,8 @@
           Object.assign(node.__c.style, { left: r.left + pad + Math.max(0, width) + "px", top: top + "px", height: size * 1.2 + "px", color: cs.color, visibility: caretOn ? "visible" : "hidden" });
           return;
         }
+        // A block that was empty shows WordPress's placeholder ("Type / to choose a block") until it says it is not
+        if (node.hasAttribute && node.hasAttribute("data-empty")) node.setAttribute("data-empty", text ? "false" : "true");
         if (!node.__t) {
           const doc = node.ownerDocument;
           node.textContent = "";

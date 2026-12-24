@@ -118,6 +118,9 @@ export async function inserterShot(page, snap, name, query, label = query) {
   if (!(await page.locator(".block-editor-inserter__menu").count())) { await plus.click(); await page.waitForTimeout(1000); }
   const search = page.locator(".block-editor-inserter__search input").first();
   await search.fill(query); await page.waitForTimeout(1200);
+  // the block list finishes loading after the search (a spinner shows at its foot until then)
+  await page.locator(".block-editor-inserter__menu .components-spinner").first().waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(300);
   const item = page.locator(".block-editor-inserter__menu .block-editor-block-types-list__item").filter({ hasText: new RegExp("^\\s*" + label + "\\s*$", "i") }).first();
   await away(page); await snap(name, { plus, search, item }, { hover: false });
   return item;
@@ -142,4 +145,98 @@ export async function frontPage(page, snap, url, as, places = {}, y = 0) {
   if (y) await page.evaluate((y) => window.scrollTo(0, y < 0 ? document.body.scrollHeight : y), y);
   await page.waitForTimeout(1000); await away(page);
   await snap(as, typeof places === "function" ? places() : places, { hover: false });
+}
+
+// ── Themes and the Site Editor ──────────────────────────────────────────────────────────────────────────────
+
+// Switch the site to a theme, as setup (not snapped). The test WordPress may start on another theme than you
+// expect (Playground often starts on "Ipsum"), and the REST API cannot switch themes, so this uses Themes' own
+// Activate button. Safe to run twice.
+export async function activateTheme(page, WP, slug = "twentytwentyfive") {
+  await page.goto(WP + "/wp-admin/themes.php", { waitUntil: "domcontentloaded" });
+  const card = page.locator(`.theme[data-slug="${slug}"]`);
+  await card.waitFor({ timeout: 60000 });
+  if (await card.locator(".activate").count()) { await card.hover(); await card.locator(".activate").click(); await page.waitForSelector(".theme.active", { timeout: 60000 }); }
+}
+
+// Put the theme's styles back as the theme made them (colours, fonts), so a flow that changes them can run twice.
+// Setup, not snapped. Call it from a wp-admin or editor page (it needs wp.apiFetch).
+export async function resetStyles(page) {
+  await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 90000 });
+  await page.evaluate(async () => {
+    const t = (await wp.apiFetch({ path: "/wp/v2/themes?status=active" }))[0];
+    const id = +t._links["wp:user-global-styles"][0].href.split("/").pop();
+    // Empty objects, not empty lists: a saved empty palette ([]) hides Colors in Styles altogether
+    await wp.apiFetch({ path: "/wp/v2/global-styles/" + id, method: "POST", data: { styles: {}, settings: {} } });
+  });
+}
+
+// Open the Site Editor's Styles panel. The Site Editor remembers a panel left open last time, and clicking
+// Styles then closes it, so this checks first. Returns the Styles item for a pointer place.
+export async function openStyles(page) {
+  const item = page.locator(".edit-site-sidebar-navigation-item, [role=button], button").filter({ hasText: /^\s*Styles\s*$/ }).first();
+  await item.waitFor({ timeout: 60000 });
+  const open = async () => (await page.getByRole("button", { name: "Browse styles" }).count()) || (await page.getByRole("button", { name: /^Colors$/ }).count());
+  if (!(await open())) { await item.click(); await page.waitForTimeout(1800); }
+  return item;
+}
+
+// In Styles: Colors, Edit palette, click a colour by its name ("Accent 1", "Base"), type a hex, close the picker.
+// Snaps "<as>-colors", "<as>-palette" and "<as>-picker" (places: colors, edit, swatch, hex). Run openStyles first.
+export async function setPaletteColor(page, snap, name, hex, as = "palette") {
+  const colors = page.getByRole("button", { name: /^Colors$/ }).first();
+  await away(page); await snap(as + "-colors", { colors }, { hover: false });
+  await colors.click(); await page.waitForTimeout(1200);
+  const edit = page.getByRole("button", { name: /Edit palette/ }).first();
+  await away(page); await snap(as + "-palette", { edit }, { hover: false });
+  await edit.click(); await page.waitForTimeout(1200);
+  // The theme's swatches, in order; found by their name
+  const swatch = page.locator(`.components-circular-option-picker__option[aria-label*="${name}"], [role="option"][aria-label*="${name}"]`).first();
+  const sw = (await swatch.count()) ? swatch : page.locator(`[aria-label="${name}"]`).first();
+  await sw.click(); await page.waitForTimeout(900);
+  // The popover's visible text box (its first input sits under the colour square and cannot be clicked)
+  const hexBox = page.locator(".components-popover input:not([aria-hidden]):not([type=range])").last();
+  await hexBox.focus(); await hexBox.selectText().catch(() => {});
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+A" : "Control+A");
+  await page.keyboard.type(hex.replace(/^#/, ""), { delay: 30 }); await page.keyboard.press("Tab"); await page.waitForTimeout(700);
+  await away(page); await snap(as + "-picker", { swatch: sw, hex: hexBox }, { hover: false });
+  await sw.click({ force: true }); await page.waitForTimeout(600); // a second click closes the picker
+}
+
+// The Site Editor saves in two steps: Save, then a panel ("Are you ready to save?") with its own Save.
+// That panel shows only while the keyboard is in it, so it is snapped with focus kept (not hover: false).
+// Snaps "<as>-review" and "<as>-saved" (places: save, confirm, notice).
+export async function saveSiteEditor(page, snap, as = "save") {
+  const save = page.locator(".edit-site-save-hub__button, .edit-site-save-hub button, .editor-header__settings button").filter({ hasText: /^Save|Review/ }).first();
+  await save.click(); await page.waitForTimeout(1200);
+  const confirm = page.locator(".entities-saved-states__save-button, .editor-entities-saved-states__save-button").first();
+  if (await confirm.count()) {
+    await snap(as + "-review", { save, confirm }); // focus kept on purpose: without it the panel is not drawn
+    await confirm.click();
+  }
+  const notice = page.locator(".components-snackbar").first();
+  await notice.waitFor({ timeout: 30000 }).catch(() => {});
+  await page.waitForTimeout(800); await away(page);
+  await snap(as + "-saved", { notice }, { hover: false });
+}
+
+// ── Blocks that ask a question first ────────────────────────────────────────────────────────────────────────
+
+// A new Group block first asks for a layout (Group, Row, Stack, Grid). Snaps "<as>" with the choice as `layout`,
+// then picks it. In the post editor the choices are inside the writing area, so pass the canvas.
+export async function pickGroupLayout(page, canvas, snap, layout = "Group", as = "group-layout") {
+  const choice = canvas.locator(".block-editor-block-variation-picker, .wp-block-group__placeholder, [class*=variation-picker]").getByRole("button", { name: new RegExp("^" + layout) }).first();
+  await choice.waitFor({ timeout: 15000 });
+  await away(page); await snap(as, { layout: choice }, { hover: false });
+  await choice.click(); await page.waitForTimeout(900);
+}
+
+// The + inside an empty block (a group, a column) opens a small inserter, not a paragraph. Snaps "<as>" with the
+// block to pick as `item`, then picks it. `appender` is that + (in the canvas).
+export async function quickInsert(page, snap, appender, block = "Paragraph", as = "quick-insert") {
+  await appender.click(); await page.waitForTimeout(900);
+  const item = page.locator(".block-editor-inserter__quick-inserter, .components-popover").getByRole("option", { name: block }).or(page.locator(".block-editor-inserter__quick-inserter .block-editor-block-types-list__item").filter({ hasText: new RegExp("^\\s*" + block + "\\s*$") })).first();
+  await item.waitFor({ timeout: 15000 });
+  await away(page); await snap(as, { item, appender }, { hover: false });
+  await item.click(); await page.waitForTimeout(700);
 }

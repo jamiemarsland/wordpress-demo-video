@@ -52,6 +52,8 @@ const blinks = [];
 for (let i = 1; i < frames.length - 2; i++) {
   const d1 = tiles(frames[i - 1], frames[i]);
   if (Math.max(...d1) < 0.12) continue;
+  // the camera zooming or the screen scrolling moves everything a little: that is motion, not a blink
+  if (whole(d1) > 0.06) continue;
   for (let k = 2; k <= 10 && i + k < frames.length; k++) {
     const back = tiles(frames[i - 1], frames[i + k]);
     let hit = -1;
@@ -83,7 +85,7 @@ if (framesDir) {
 }
 const result = { seconds: +(frames.length / FPS).toFixed(1), cuts: cuts.length, flashes, blinks: merged, judder: /JUDDER/.test(judder) ? judder : "none", loudness };
 if (asJson) { console.log(JSON.stringify(result, null, 1)); process.exit(0); }
-console.log(`${file}: ${result.seconds} s, ${result.cuts} changes of screen`);
+console.log(`${file}: ${result.seconds} s, ${result.cuts} big changes of picture (a quick dissolve between two similar screens is not counted)`);
 console.log(flashes.length ? `FLASHES (a screen on for under half a second; hold it longer or leave it out):\n` + flashes.map((f) => `  ${f.at}s for ${f.seconds}s`).join("\n") : "Flashes: none");
 console.log(merged.length ? `BLINKS (something changes and changes back; look at each, a pointer passing is fine, text or a panel is not):\n` + merged.map((b) => `  ${b.at}s for ${b.frames} frames, ${b.where}${b.picture ? "  " + b.picture : ""}`).join("\n") + (framesDir ? "" : "\n  (add --frames <folder> to save a picture of each: before, during, after)") : "Blinks: none");
 console.log(result.judder === "none" ? "Judder: none" : result.judder);

@@ -34,7 +34,7 @@ NAME=$(node -e "import('file://$PROJECT/flow.mjs').then(m => console.log(m.name)
 OUT="$PROJECT/assets/captured/$NAME"
 # The video must load the screens this flow copies. A new demo starts as a copy of another, and a flow that was
 # given a new name while the video still loads the old screens would quietly render the old demo.
-if [ ! -f "$PROJECT/steps.mjs" ] && ! grep -q "assets/captured/$NAME/" "$PROJECT/index.html" "$PROJECT"/compositions/*.html 2>/dev/null; then
+if [ -z "$ONLY_CAPTURE" ] && [ ! -f "$PROJECT/steps.mjs" ] && ! grep -q "assets/captured/$NAME/" "$PROJECT/index.html" "$PROJECT"/compositions/*.html 2>/dev/null; then
   echo "The video does not load this flow's screens. flow.mjs is named \"$NAME\", so these must say \"$NAME\" too:"
   echo "  index.html             <script src=\"assets/captured/$NAME/states.js\">"
   echo "  compositions/*.html    every <iframe src=\"assets/captured/$NAME/...html\">, and window.__captured[\"$NAME\"]"

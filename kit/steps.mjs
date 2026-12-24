@@ -17,6 +17,9 @@
 //        `seconds`; the steps after it carry on meanwhile (hold: true waits for it). A zoom never starts until
 //        the one before has come back out
 //   { wait: 0.8 }                                         hold for that many seconds
+// Typing can name the field by a place instead of a selector: { type: "24", at: "radius" } types into whatever
+// sits at that place on the screen (an id like #inspector-input-control-2 can change from one copy to the next).
+// steps.mjs can also export `card = { title, kicker, end }`: the words on the opening and closing cards.
 // A place is a name given to snap() in the flow; add @fx,fy to aim inside it ("styles@0.8,0.5").
 // Times are worked out so no screen shows for under 0.6 s and the pointer never jumps.
 import fs from "node:fs";
@@ -30,7 +33,7 @@ const statesFile = path.join(dir, "assets/captured", flowName, "states.json");
 if (!fs.existsSync(statesFile)) { console.error("No copied screens yet. Run first: make.sh --capture " + dir); process.exit(1); }
 const ST = JSON.parse(fs.readFileSync(statesFile, "utf8"));
 const MK = Object.fromEntries(ST.states.map((s) => [s.name, s.marks]));
-const { steps, intro = 1.9 } = await import(pathToFileURL(path.join(dir, "steps.mjs")).href + "?t=" + Date.now());
+const { steps, intro = 1.9, card = {} } = await import(pathToFileURL(path.join(dir, "steps.mjs")).href + "?t=" + Date.now());
 const problems = [];
 
 let cur = intro + 0.4, screen = ST.states[0].name, shownAt = 0, pos = { x: 1010, y: 720 }, P0 = pos;
@@ -64,8 +67,9 @@ for (const s of steps) {
   } else if (s.type !== undefined) {
     const on = s.on || screen; if (on !== screen) cur = show(on, cur);
     const secs = s.seconds || Math.min(3, Math.max(0.5, s.type.length * 0.055));
-    types.push({ s: on, sel: s.into, text: s.type, a: +cur.toFixed(2), b: +(cur + secs).toFixed(2), canvas: !!s.canvas, start: s.start, seed: types.length * 7 + 3 });
-    if (!s.into) problems.push(`typing "${s.type}" needs into: a selector`);
+    const atp = s.at ? place(on, s.at) : null;
+    types.push({ s: on, sel: s.into, at: atp && [atp.k, atp.fx, atp.fy], text: s.type, a: +cur.toFixed(2), b: +(cur + secs).toFixed(2), canvas: !!s.canvas, start: s.start, seed: types.length * 7 + 3 });
+    if (!s.into && !s.at) problems.push(`typing "${s.type}" needs into: a selector, or at: a place`);
     cur += secs + 0.4;
   } else if (s.zoom) {
     const on = s.on || screen; const p = place(on, s.zoom);
@@ -110,9 +114,17 @@ const story = `      /* ── The demo: written by kit/steps.mjs from steps.mjs
           e.visibility = on ? "visible" : "hidden"; e.opacity = name === now && was !== now ? f : 1; e.zIndex = name === now ? 2 : 1;
         }
         D.types.forEach((y, i) => {
+          if (y.at && !y.node) {
+            // the field under a marked place: in the screen itself, or inside the writing area
+            const p = at(y.s, y.at[0], y.at[1], y.at[2]), d = page(y.s);
+            let n = d && d.elementFromPoint(p.x / ZOOM, p.y / ZOOM);
+            if (n && n.tagName === "IFRAME") { const r = n.getBoundingClientRect(); try { n = n.contentDocument.elementFromPoint(p.x / ZOOM - r.left, p.y / ZOOM - r.top); } catch (e) {} }
+            if (n && !/^(INPUT|TEXTAREA)$/.test(n.tagName)) n = n.querySelector("input,textarea") || n.closest("[contenteditable]") || n;
+            y.node = n || null;
+          }
           const doc = y.canvas ? canvas(y.s) : page(y.s);
           const n = typed(keys[i], t);
-          write(find(doc, y.sel), y.text.slice(0, n), t >= y.a - 0.3 && t < y.b + 1.2 && blink(t, n ? keys[i][n - 1] : y.a), y.start);
+          write(y.at ? y.node : find(doc, y.sel), y.text.slice(0, n), t >= y.a - 0.3 && t < y.b + 1.2 && blink(t, n ? keys[i][n - 1] : y.a), y.start);
         });
         let text = "", alpha = 0;
         for (const [words, a, b] of D.captions) if (t >= a && t < b) { text = words; alpha = Math.min(1, (t - a) / 0.25, (b - t) / 0.25); }
@@ -151,6 +163,15 @@ const story = `      /* ── The demo: written by kit/steps.mjs from steps.mjs
 
 `;
 tpl = tpl.slice(0, A) + story + tpl.slice(B);
+// The words on the cards: the defaults in the script and in the variables list (an apostrophe would end the
+// list's single-quoted attribute, so it is written as \u0027 there)
+for (const [key, id, el] of [["title", "videoTitle", "rs-intro-title"], ["kicker", "videoKicker", "rs-intro-kicker"], ["end", "endTitle", "rs-outro-title"]]) {
+  if (card[key] === undefined) continue;
+  const v = String(card[key]);
+  tpl = tpl.replace(new RegExp(`(\\b${id}: )"(?:[^"\\\\]|\\\\.)*"`), `$1${JSON.stringify(v)}`);
+  tpl = tpl.replace(new RegExp(`("id":"${id}"[^}]*?"default":)"(?:[^"\\\\]|\\\\.)*"`), `$1${JSON.stringify(v).replace(/'/g, "\\u0027")}`);
+  tpl = tpl.replace(new RegExp(`(<h1 id="${el}">|<p id="${el}">)[^<]*`), `$1${v.replace(/&/g, "&amp;").replace(/</g, "&lt;")}`);
+}
 fs.writeFileSync(sceneFile, tpl);
 // The video's length, in the root too
 const ixFile = path.join(dir, "index.html");
