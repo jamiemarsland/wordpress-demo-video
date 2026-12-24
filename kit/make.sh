@@ -1,14 +1,17 @@
 #!/bin/bash
 # Make (or remake) a demo video from a running WordPress.
-#   make.sh <demo folder>
+#   make.sh <demo folder>            copy the screens, check, render and audit
+#   make.sh --capture <demo folder>  copy the screens only (to see them and their places before writing the scene)
 # Copies the screens the demo's flow.mjs asks for, checks the copies against the live screens,
 # says which screens changed since last time, then checks and renders the video,
-# and looks for judder in it.
+# and audits it for flashes, blinks, judder and loudness.
 set -e
 KIT="$(cd "$(dirname "$0")" && pwd)"
+ONLY_CAPTURE=""; [ "$1" = "--capture" ] && { ONLY_CAPTURE=1; shift; }
 PROJECT="$(cd "$1" 2>/dev/null && pwd)" || { echo "usage: make.sh <demo folder>"; exit 1; }
 [ -f "$PROJECT/flow.mjs" ] || { echo "No flow.mjs in $PROJECT"; exit 1; }
-WP="${WP_URL:-http://127.0.0.1:9400}"
+WP="${WP_URL:-http://127.0.0.1:${PORT:-9400}}"
+export WP_URL="$WP" # capture.mjs reads WP_URL
 if grep -q '^export const app' "$PROJECT/flow.mjs"; then
   # A desktop app flow (WordPress Studio): needs the separate copy that studio-start.sh starts
   PORT="${STUDIO_PORT:-9333}"
@@ -45,6 +48,7 @@ rm -rf "$PREV"
 
 node "$KIT/capture.mjs" "$PROJECT/flow.mjs" "$OUT"
 node "$KIT/verify.mjs" "$OUT"
+if [ -n "$ONLY_CAPTURE" ]; then echo "Screens copied to $OUT (open the .png files; places are in states.json). Not rendered."; exit 0; fi
 
 # 0 means identical pixels; under 0.5 is invisible
 diff_of() {
@@ -98,12 +102,14 @@ if [ -d "$PREV" ]; then
 fi
 
 cd "$PROJECT"
+# The video is <folder>.mp4 unless VIDEO=<name>.mp4 says otherwise
+VIDEO="${VIDEO:-$(basename "$PROJECT").mp4}"
 [ -d node_modules ] || npm install --silent
 # The check's own verdict is the first "ok" in its report; the report has others further down for its parts
 npx hyperframes check --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let ok=false;try{ok=JSON.parse(s.slice(s.indexOf("{"))).ok===true}catch(e){}process.exit(ok?0:1)})' && echo "Check passed" || { echo "Check FAILED: run npx hyperframes check in $PROJECT"; exit 1; }
 RENDER_LOG="$(mktemp)"
 # One worker: with several taking turns, one can draw an element slightly differently, and it judders in the video
-npx hyperframes render --workers 1 --quality looks --output "$(basename "$PROJECT").mp4" > "$RENDER_LOG" 2>&1 || true
+npx hyperframes render --workers 1 --quality looks --output "$VIDEO" > "$RENDER_LOG" 2>&1 || true
 if grep -q 'rendered in' "$RENDER_LOG"; then
   grep -E 'rendered in' "$RENDER_LOG"
   grep -q 'warning(s)' "$RENDER_LOG" && echo "  (for the lint warnings: npx hyperframes lint in $PROJECT)"
@@ -111,5 +117,6 @@ else
   echo "Render FAILED:"; grep -vE '^\s*$' "$RENDER_LOG" | tail -12; rm -f "$RENDER_LOG"; exit 1
 fi
 rm -f "$RENDER_LOG"
-node "$KIT/judder.mjs" "$(basename "$PROJECT").mp4" || true
-echo "Video: $PROJECT/$(basename "$PROJECT").mp4"
+# Flashes, blinks, judder and loudness, the way a viewer would notice them
+node "$KIT/audit.mjs" "$VIDEO" || true
+echo "Video: $PROJECT/$VIDEO"

@@ -415,12 +415,16 @@
       const find = (doc, sel) => (doc ? doc.querySelector(sel) : null);
 
       // Put text into a copied element, with a caret after it
-      const write = (node, text, caretOn) => {
+      // start: what a field shows before the first key (by default what the copy held; "" for an empty box)
+      const write = (node, text, caretOn, start) => {
         if (!node) return;
         // A form field (a search box, a price): the text is its value, and the caret is drawn over it
         if (node.tagName === "INPUT" || node.tagName === "TEXTAREA") {
           const doc = node.ownerDocument, win = doc.defaultView;
-          if (node.value !== text) { node.value = text; node.setAttribute("value", text); }
+          // A field that already held something (a 5 in a Radius box) shows it until the first key, as WordPress does
+          if (node.__orig === undefined) node.__orig = start === undefined ? node.value : start;
+          const v = text.length ? text : node.__orig;
+          if (node.value !== v) { node.value = v; node.setAttribute("value", v); }
           if (!node.__c) {
             node.__c = doc.createElement("span");
             node.__c.style.cssText = "position:fixed;width:0;border-left:1.5px solid currentColor;z-index:2147483647;pointer-events:none;";
@@ -431,7 +435,7 @@
           node.__m.font = cs.font;
           const size = parseFloat(cs.fontSize) || 14, pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.borderLeftWidth) || 0);
           const spacing = parseFloat(cs.letterSpacing) || 0;
-          const shown = node.type === "password" ? "•".repeat(text.length) : text;
+          const shown = node.type === "password" ? "•".repeat(v.length) : v; // the caret sits after what the box shows
           const width = Math.min(node.__m.measureText(shown).width + spacing * shown.length, node.clientWidth - 2 * (parseFloat(cs.paddingLeft) || 0));
           const top = node.tagName === "TEXTAREA" ? r.top + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0) : r.top + (r.height - size * 1.2) / 2;
           Object.assign(node.__c.style, { left: r.left + pad + Math.max(0, width) + "px", top: top + "px", height: size * 1.2 + "px", color: cs.color, visibility: caretOn ? "visible" : "hidden" });

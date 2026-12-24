@@ -11,5 +11,6 @@ FROM=template; SCENE=editor
 mkdir -p "$(dirname "$1")"
 cp -R "$KIT/../$FROM" "$1"
 NAME="$(basename "$1")"
+ln -s "$KIT" "$1/.kit" # flows import the kit's helpers as "./.kit/helpers.mjs"
 sed -i.bak "s/wp-demo-real/$NAME/g" "$1/package.json" "$1/meta.json" && rm -f "$1"/*.bak
 echo "Created $1. Edit flow.mjs and compositions/$SCENE.html, then run: \"$KIT/make.sh\" \"$1\""

@@ -40,7 +40,8 @@ install software for them without asking.
    npx @wp-playground/cli@latest server --port=9400 --login
    ```
 
-   It is a throwaway WordPress on this machine. When the demo is done, stop
+   It is a throwaway WordPress on this machine. On another port, pass the same
+   port to `make.sh` as `PORT=<port>` (or the whole address as `WP_URL`). When the demo is done, stop
    it: only the one you started, by its task or process id. To copy from another site
    instead, set `WP_URL`; that site must already be signed in for the browser
    the kit starts, so a local or test site only.
@@ -52,13 +53,16 @@ install software for them without asking.
    ```
 
    For a vertical Short, use `new.sh --short <new demo folder>` and read
-   "Vertical Shorts" below.
+   `references/shorts.md`.
 
-   The new folder is the "write and publish a post" demo, complete. Run
-   `kit/make.sh` on it once, unchanged, to prove the setup works before
-   changing anything.
+   The new folder is the "write and publish a post" demo, complete. The first
+   time the kit is used on a machine, run `kit/make.sh` on it once, unchanged,
+   to prove the setup works. After that, skip this: it costs a full copy and
+   render.
 
-3. **Write the flow** in `flow.mjs`. Do the task exactly as a person would, with
+3. **Write the flow** in `flow.mjs`. To see the screens and the pointer's
+   places before writing the scene, copy them without rendering:
+   `make.sh --capture <demo folder>`. Do the task exactly as a person would, with
    real clicks and real typing, and call `snap("name", { places })` at each
    moment the video needs a screen. Rules for flows are below.
 
@@ -72,7 +76,12 @@ install software for them without asking.
    <this skill>/kit/make.sh <demo folder>
    ```
 
-6. **Look before you reply.** `npx hyperframes snapshot --at <seconds>` in the
+6. **Audit it.** `make.sh` ends with `kit/audit.mjs`, which reports any
+   screen on for under half a second (it reads as flicker), anything that
+   changes and changes back, judder, and loudness. Fix every flash. Look at
+   each blink: a pointer passing is fine, text or a panel is not.
+
+7. **Look before you reply.** `npx hyperframes snapshot --at <seconds>` in the
    demo folder at every moment you changed, and read the frames. A passing
    check does not show how it looks.
 
@@ -108,15 +117,15 @@ install software for them without asking.
 - **Hover and focus are copied.** Whatever the mouse is over and the keyboard
   is in when `snap` runs keeps that look in the copy: a hovered button, a
   focused field's ring, the outline on a selected thumbnail. The script's
-  mouse stays where it last clicked, so move it first
-  (`page.mouse.move(0, 0)`) if the video's pointer will be somewhere else, or
+  mouse stays where it last clicked, so move it first with `away(page)` from
+  `kit/helpers.mjs` (not to 0,0: in wp-admin that is the WordPress logo, which
+  opens its menu on hover), or
   pass `snap(name, places, { hover: false })` to leave these looks out.
 - **A menu or tooltip that opens on hover** needs its own snap: hover the
   thing with `locator.hover()`, wait for it to show, then snap.
 - **Flows must be safe to run twice.** `make.sh` is run again for every
   change, often on the same WordPress. Setup that adds something (a picture,
-  a page, a plugin) checks whether it is already there first, as
-  `stockLibrary` does in the image examples. A flow whose result cannot be
+  a page, a plugin) checks whether it is already there first, as `uploadMedia` in `kit/helpers.mjs` does. A flow whose result cannot be
   repeated (a second post with the same title gets a different address, a
   plugin is already installed) either undoes it at the start, or needs a
   fresh WordPress: stop the test WordPress, start it again, and say so in a
@@ -157,6 +166,44 @@ install software for them without asking.
   another group, e.g. `"core/edit-post/fullscreenMode"`. Preferences stay on
   that WordPress until changed, so set back the ones the next demo should not
   inherit, or start a fresh WordPress.
+- **The block toolbar comes and goes with the mouse.** It floats over the
+  content and shows or hides depending on where the script's mouse is, so
+  between copies it flashes on and off in the video. Once the demo moves on to
+  the sidebar, call `steadyToolbar(page)` from `kit/helpers.mjs`, with a
+  comment saying so.
+- **A field that already holds something** (a 5 in a Radius box): a click does
+  not select it, so typing adds to it ("524"). Use `fillField(page, field, text)`.
+  In the scene, type into that field as usual: it shows the old value until
+  the first key. A copy taken with `hover: false` has no focus ring; to show
+  the field as clicked into, call `wear(node, "focus")` on it in the scene.
+  `openPanel` scrolls the sidebar: if the video should show that scroll, snap
+  before and after it.
+- **Helpers for the block editor** (WordPress 7.x), in `kit/helpers.mjs`.
+  A new demo has a link to the kit, so a flow imports them as
+  `import { away, uploadMedia } from "./.kit/helpers.mjs";`. Each does a real
+  step, tested on WordPress 7.2. Use them before writing your own selectors:
+  - `away(page)`: move the mouse where it leaves no hover look.
+  - `uploadMedia(page, file, { title, alt })`: put a picture from disk into the
+    Media Library, once. Setup, not snapped.
+  - `pickFromLibrary(page, snap, title, as)`: in the media window, switch to
+    the library if it opened on Upload, click the picture and press Select.
+    Snaps `<as>-library` and `<as>-picked` (places: `tab`, `thumb`, `select`).
+  - `sidebarTab(page, "Styles")`: the block sidebar's tabs are icons, found by
+    label ("Settings", "Styles"). Colours, borders and sizes are under Styles.
+  - `openPanel(page, "Border", { add: "Radius" })`: a sidebar panel by its
+    heading, scrolled into view. `add` turns on a setting the panel hides.
+  - `field(panel, "Radius")`: a box in a panel by its label. The Border
+    panel's first box is the width, not the radius.
+  - `inserterShot(page, snap, name, "image", "Image")`: the inserter opened and
+    searched, with the block about to be picked. Returns the item to click.
+    Use it so a block is seen being added, not appearing from nowhere. Then
+    `closeInserter(page)`: WordPress leaves the inserter open. In the scene,
+    type the search with `write(node, text, caret, "")` so the box starts empty.
+  - `pickColor(page, snap, "Background", "Accent 1", as)`: a block colour. In
+    7.x the text colour is in the Typography panel and the background in
+    Background.
+  - `frontPage(page, snap, url, as, places, y)`: the site as a visitor sees it,
+    every picture loaded.
 - A flow can return data for the scene (see `examples/guided-prototype/flow.mjs`,
   which returns the theme's real colours). It lands in `states.js` as `data`.
 
@@ -233,297 +280,17 @@ install software for them without asking.
 - Changing the length: update `data-duration` on the clip in the scene and on
   both elements in `index.html`.
 
-## Vertical Shorts
+## When the demo needs more
 
-For YouTube Shorts, Reels and TikTok: 1080x1920, one big line of text per step
-with WordPress underneath. Start one with:
+Read only the one that applies:
 
-```bash
-<this skill>/kit/new.sh --short <new demo folder>
-```
-
-The new folder is a complete Short: a post written, given a photo and
-published, 18 seconds. The flow is `flow.mjs` as usual and the scene is
-`compositions/short.html`.
-
-**Never shrink or crop a widescreen demo.** The flow exports
-`viewport = { width: 432, height: 520 }`, so WordPress is opened in a narrow
-window and rearranges itself to fit, as it does on a phone. The scene draws
-that at twice the size. A Short therefore needs its own copy of the screens,
-even when a widescreen demo of the same task exists. If you change the size in
-the flow, change `#rs-stage`, `.rs-screen`, `#rs-window`, `W` and `H` in the
-scene to match.
-
-**Tell it differently from a widescreen demo:**
-
-- Open on the finished result with the `hook` line over it. The first frame is
-  often the thumbnail, so never start on a logo or an empty screen.
-- Three or four steps, 15 to 25 seconds in all. Leave out everything else.
-- One line per step in `heads`, two to four words: what the person is doing.
-  Up to about 30 letters fits, on two lines. `bars` has one entry per step.
-- End on the same screen it opened on, so it loops without a jump.
-- Add clicks and typing as under Sound, and suggest music: a silent Short
-  feels unfinished. With music, put the changes of step on the beat as well as
-  the clicks. The names are the template's own, from `T`:
-
-  ```bash
-  node <this skill>/kit/beats.mjs <demo> --moments start,clickTitle,enter,line,clickImage,clickLibrary,clickPhoto,clickSelect,toPublish,clickPublish,published,clickView,live,outro
-  ```
-
-**What is different in a narrow window:**
-
-- WordPress always asks "Are you ready to publish?" there, even with that
-  preference turned off. The template makes the window wide for the click on
-  Publish and narrow again after it, so one click publishes, as in the other
-  demos. Keep it that way unless the person asks to see that step.
-- Buttons move, hide or lose their words, and the Settings panel covers the
-  whole post. Look at each copy before writing the scene.
-- The list of blocks changes with every letter typed after `/`, so the
-  template copies it once per key.
-- If a step needs two things side by side (dragging from a panel to the page,
-  comparing two columns), it will not make a good Short. Say so, and suggest a
-  simpler task.
-
-**Keep clear of the app's own buttons.** Everything that matters in the
-template is between 210 and 1555 pixels from the top and left of 975. YouTube
-publishes no figures for ordinary Shorts. Measured on youtube.com on a
-computer: its play controls cover the top 170 pixels, and the channel name and
-title start at about 1715. The phone app has not been measured, and puts its
-like and share buttons over the right-hand side. For adverts Google asks for more: 288 pixels clear at the top, 672 at
-the bottom, 192 on the right and 48 on the left. The template does not meet
-that, so for an advert move and shrink the window. Ask the person to look at
-it once in the app, as an unlisted or private upload, before they publish.
-
-**Branding a Short:** `brandColor`, `brandDeep`, `hook`, `doneLine`,
-`endLine`, `postTitle` and `postBody` are variables. The step lines are in
-`heads`. There is no logo or opening card. `zoom` and `frame` do nothing here.
-
-**In the report**, also say that the screens are WordPress in a narrow window,
-that Publish was pressed at normal width, that the bar signed-in people see
-was hidden on the finished page, and that the picture is a drawn stand-in if
-it was not replaced.
-
-## Branding
-
-Branding is a set of variables on the scene, so one demo can be re-rendered
-for another brand or language without touching the story:
-
-| Variable | What it sets |
-| --- | --- |
-| `brandColor`, `brandDeep` | The background gradient and the click ripple |
-| `videoTitle`, `videoKicker` | The opening card |
-| `endTitle`, `endLink` | The closing card. `endLink` is empty to start with, and the card then shows no link |
-| `assets/brand/logo.svg` | The logo on both cards |
-| `zoom` | How much the camera moves: `none`, `calm`, `standard` or `lively` (see Rules for scenes) |
-| `frame` | `window` on the brand background, `full` for full screen with a still camera, or `selected` for a picked object on white |
-| `frameLabel` | The tag under the window when `frame` is `selected` |
-
-Use the person's real logo file. Do not draw a logo from memory.
-
-Ask what link the video should end on, and set `endLink` to it. If they do not
-want one, leave it empty. Never choose a link for them.
-
-## Changing a demo later
-
-- **Different words** (title, body, captions, brand): edit the variables or
-  the scene, then render by hand. No need to copy the screens again:
-
-  ```bash
-  npx hyperframes render --workers 1 --quality looks --output <demo>.mp4
-  node <this skill>/kit/judder.mjs <demo>.mp4
-  ```
-
-  Always use `--workers 1`. With several workers taking turns, one can draw an
-  element slightly differently from the rest, and text that should be still
-  shivers, usually just after something grows or the camera zooms. `judder.mjs`
-  finds it: it is too small to see in single frames or in a whole-picture
-  comparison. `make.sh` does both for you.
-- **Different steps**: edit the flow and the scene, then `kit/make.sh`.
-- **New WordPress version**: `kit/make.sh` again. It prints, screen by screen,
-  `unchanged`, `nearly the same` or `CHANGED` against the last copy, with how
-  much of the screen differs and where. Look at every changed screen
-  before sending the new video on; if the flow fails, a button moved or was
-  renamed, and the tutorial's steps need updating, not just its pictures.
-
-## Sound (optional)
-
-Demos are silent unless the person asks for sound. Offer it once, in one line, when you deliver the first video: clicks and typing, music, a voice-over, or any mix. Add it after the picture is approved, because sound follows the timings in the scene.
-
-```bash
-# Music from a library (Artlist or any other): bring in the file they downloaded. Needs no key.
-node $SKILL/kit/sound.mjs place <demo> --music ~/Downloads/track.wav
-
-# Or make music with ElevenLabs: needs the person's own ELEVENLABS_API_KEY, and each call spends their credits. Say so before the first call.
-node $SKILL/kit/sound.mjs music <demo> --seconds <video length> --style "soft felt piano, light marimba plucks, warm and friendly"
-
-# Clicks, typing and the music bed: times are seconds in the finished video (the scene's T values plus INTRO)
-node $SKILL/kit/sound.mjs place <demo> --clicks 3.15,10.85,12.45 --typing 3.45-5.35,6.1-9.6 --music
-```
-
-- **Clicks and typing need no key.** The sounds ship in `kit/sounds/`. One click per `press(...)` in the scene, at the same time. One typing stretch per run of typing, at most 8 s each.
-- **`place` rewrites its own block** in `index.html` (between `sound:start` and `sound:end`), so run it again whenever timings change. With no options it removes all sound.
-- **Ask which service they use** for music and voices before suggesting one. Many companies already have a licence, with Artlist for example. If a connector for that service is available in the session, you can find or make the audio through it; say first if that spends credits or uses a download.
-- **A track from anywhere:** `place --music <file>` takes mp3, wav, m4a and similar, and brings it to the level the kit expects. After that, plain `--music` keeps using it. A track longer than the video fades out over the last 2 s. The person needs the right to use the track where the video will be shown.
-- **No track and no ElevenLabs key:** add clicks and typing only, and say that music needs one or the other. Do not write music in code.
-- **Levels:** music at 0.5, clicks 0.8, typing 0.5, which lands near −18 LUFS with no voice. With a voice-over the music drops to 0.2. Change the music with `--music-volume`; a level you set is kept the next time you run `place`.
-- After rendering, run `npx hyperframes audio <video> --json` and report the loudness. You measured it; you did not hear it. Say so, and ask the person to listen.
-
-### Voice-over
-
-A spoken voice-over is one recording per sentence, each starting at a time you choose. The recordings can come from any service (Artlist, another AI voice, a person with a microphone), or the kit can make them with ElevenLabs. Show the person the script before anything is recorded.
-
-1. **Write the script** in `<demo>/voice.txt`, one sentence per line: the second it starts, a colon, the words.
-
-   ```
-   0.4: Here is how to write and publish a post in WordPress.
-   3.2: Start with a title.
-   6.0: Then write your first paragraph.
-   ```
-
-   Start each line when its step starts on screen (the caption times in the scene, plus `INTRO`). Write for the ear: short sentences, what the person is doing and why, never the name of a control read aloud. About two and a half words fit in a second. Leave the closing card a line of its own or silence.
-2. **Record it**, in one of two ways.
-
-   **Anywhere else:** one audio file per line of `voice.txt`, named in order (`1.wav`, `2.wav`, ...), in one folder. Use the same voice and settings for every line. Then:
-
-   ```bash
-   node $SKILL/kit/sound.mjs voice <demo> --from <folder>
-   ```
-
-   It needs no key. It cuts the silence at both ends, brings every line to the same level and prints which file goes with which line. Check that list: it matches by file name order and cannot hear what is said. Run it again after replacing a file or changing a time.
-
-   **With ElevenLabs:** needs the person's own `ELEVENLABS_API_KEY` and spends their credits by the character, so say so first.
-
-   ```bash
-   node $SKILL/kit/sound.mjs voice <demo>                # the default voice
-   node $SKILL/kit/sound.mjs voices                      # the person's voices and their ids (spends nothing)
-   node $SKILL/kit/sound.mjs voice <demo> --voice <id> --speed 1.05
-   ```
-
-   Both print when each line starts and ends, and flag any that runs into the next line or past the end. Fix `voice.txt` and run it again. With ElevenLabs only lines whose words changed are recorded again; with your own files, replace the recordings that changed.
-3. **Place it** with everything else, then render: `node $SKILL/kit/sound.mjs place <demo> --voice --music --clicks ... --typing ...`.
-
-- **If the words do not fit the picture**, change the words first. If a step truly needs longer, lengthen that step in the scene (`T`) and move the later lines; do not speed the voice past 1.1.
-- **Captions stay.** Many people watch without sound, so the step captions remain with a voice-over unless the person asks to drop them.
-- **Another language:** write `voice.txt` in that language. The default ElevenLabs model speaks it; pick a voice that suits it with `voices`.
-- **Typing sound under a voice** is distracting: leave `--typing` out, keep the clicks.
-- With ElevenLabs, changing the voice or speed records every line again.
-
-### Timing to the beat
-
-When a demo has music and no voice-over, the big moments can land on its beats. Offer it when the person adds music or asks for it to be "cut to the beat"; do not do it unasked.
-
-```bash
-node $SKILL/kit/beats.mjs <demo> --dry     # what would move, and by how much
-node $SKILL/kit/beats.mjs <demo>           # move it, then render
-node $SKILL/kit/beats.mjs <demo> --undo    # the original times back
-```
-
-It finds the beats in `assets/sound/music.mp3` and rewrites `INTRO` and `T` in the scene: the end of the opening card, every click, press and drop, the result appearing and the closing card go to the nearest beat. Typing, pointer moves, captions and zooms keep their place between them, and the video's length does not change. Clicks and typing sounds already in the demo are moved too.
-
-- **Any track works** if it has a clear pulse. After changing the music, run it again: it starts from the times the demo had before.
-- **Nothing moves more than 0.4 s** (`--max`). A moment with no beat that close is left alone and listed. This often happens to the closing card, because the music's last beat comes before it. Tell the person.
-- **Choose the moments** with `--moments clickTitle,published`, using names from `T`.
-- **`T` must hold plain numbers**, one entry per line, as in the template. New moments are picked up by name: `click…`, `press…`, `…Down`, `drop`, `published`, `ready`, `live`, `outro`.
-- **With a voice-over it refuses**, because the picture should follow the words. `--with-voice` overrides that; check every spoken line still fits afterwards.
-- Look at the frames around each moved moment. You measured the beats; you did not hear them. Say so.
-
-## Desktop apps: WordPress Studio
-
-Studio is built on web technology, so its window can be copied the same way.
-`examples/studio-add-site` is a finished demo of adding a site.
-
-1. Start a separate, empty copy of Studio in the background:
-
-   ```bash
-   <this skill>/kit/studio-start.sh
-   ```
-
-   It uses Studio's own test mode: the copy keeps its sites and settings in a
-   temporary folder and never reads or changes the person's real Studio, which
-   can stay open. Never attach to, restart or add sites to the person's own
-   Studio for a demo.
-2. In the flow, export `app = { connect: "http://127.0.0.1:9333", match: "renderer-ui" }`
-   and drive the window with the `page` you are given. There is no `openEditor`.
-3. `kit/make.sh <demo folder>` as usual. Stop the copy afterwards (only that
-   one: its command line contains the data folder).
-
-What is different from a WordPress flow:
-
-- Every run must start from a fresh copy, because a flow such as "add a site"
-  cannot be repeated on a Studio that already has the site. Stop the copy and
-  run `studio-start.sh` again before each `make.sh`.
-- A first run shows a sign-in offer and a short tour. The example flow skips
-  both without signing in. Do not sign in to an account in a demo copy.
-- The live site preview inside Studio is a separate view with no markup in the
-  window. The kit fills it with a picture of what it showed. It cannot be
-  typed into or changed in the scene.
-- The greyed example in the site name field is different on every run, so the
-  "changed since last copy" report will always flag that screen.
-- Check the folder shown in the form: add a `replace` rule so the temporary
-  folder reads as a normal one.
-
-## Dragging and resizing
-
-Both work, and the video replays them from what the real editor did.
-`examples/drag-and-resize` is a finished demo: an image resized by its handle,
-then dragged above a paragraph. Copy its `flow.mjs` and scene into a new demo
-and run `make.sh` to see it.
-
-**In the flow**, `drag(from, to, options)` presses, moves and lets go with the
-real mouse. `from` and `to` are places on the page (a locator, a point, or for
-`to` a distance such as `{ dx: -260 }`).
-
-- `read` measures the live page at every step: the image's width, where the
-  drop line is.
-- `snapWhen` takes a copy with the button still held, each time the value it
-  returns changes. Return something that only changes when the screen really
-  changes. The copies are called `<as>-0`, `<as>-1`, and so on, and each needs
-  its own `<iframe>` in the scene.
-- `settled` waits for something WordPress eases in before it is read or copied.
-- Return what `drag()` gives back from the flow, so the scene gets it as data.
-
-**In the scene**, the template has the matching helpers:
-
-- `hold(down, up, place)` presses and keeps the pointer down. Move it with
-  `glide()` in between.
-- `dragStep(d)` says how far along the recorded drag the pointer is,
-  `measured(d, "w", step)` gives a recorded number at that point, and
-  `dragScreen(d, step)` says which mid-drag copy to show.
-- `pointerAt()` is where the pointer is, in the live screen's own pixels, and
-  `S(point)` turns a point the flow measured into a place for the pointer.
-- Set the size or position on the copied element itself each frame, in
-  `render`. In WordPress 7.2 a dragged block is the real element moved by
-  inline `left` and `top`, so the copy already contains it.
-- `cursor("resize")` shows the left-right resize cursor.
-
-A copy keeps the hover and focus looks of the moment it was taken, but the
-video's pointer moves on while the copy stays the same. To give a look to
-something else, or take it off, use `wear(node, "hover")`,
-`wear(node, "focus")` and `wear(node, "hover", false)`: the line on a resize
-handle as the pointer reaches it, the outline on a block once it is clicked.
-A look the copy itself carries is an attribute, removed with
-`node.removeAttribute("data-look-hover")`.
-
-Things to know:
-
-- The sizes and positions between the measured steps are filled in. Say so in
-  the report.
-- Picking up and dropping are cuts. WordPress's short settle animations are
-  not shown.
-- Clicking the empty space under the last block adds a paragraph. Click the
-  left margin to deselect.
-- "Changes since the last copy" can call a mid-drag copy "nearly the same"
-  when nothing has changed, because the editor does not redraw at the same
-  instant every run.
-
-## Prototypes
-
-To show an idea that does not exist yet, copy the real screens it would live
-on and draw only the new part over them, as `examples/guided-prototype` does
-for a guided first run of the site editor. Where the idea changes the site
-itself (a different look, a new block), have the flow make that change in the
-real WordPress and copy the result, so the "after" is real too. Always put a
-visible "concept" label in a prototype video.
+- A vertical Short (YouTube Shorts, Reels, TikTok): `references/shorts.md`
+- Music, click sounds, a voice-over, or timing to the beat: `references/sound.md`
+- The person's own colours, logo or font: `references/branding.md`
+- Changing a demo later (new WordPress version, new words, another language): `references/changing.md`
+- WordPress Studio (the desktop app): `references/studio.md`
+- Dragging, resizing or anything measured while the mouse is held: `references/drag.md`
+- A prototype drawn over the real interface: `references/prototypes.md`
 
 ## What this is not for
 
@@ -535,7 +302,7 @@ visible "concept" label in a prototype video.
 
 Follow this skill where the two disagree. A demo here renders straight away
 without a Studio preview stop, because a re-render takes a minute or two. It is silent
-unless the person asks for sound (see Sound above), so offer sound rather than
+unless the person asks for sound (see `references/sound.md`), so offer sound rather than
 adding it unasked.
 
 ## Report honestly
