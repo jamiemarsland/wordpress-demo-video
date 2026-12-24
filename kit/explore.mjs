@@ -198,7 +198,7 @@ export async function explore(page, label = "screen", { dir = ".", print = true 
     for (const b of canvas.blocks) out.push(`  ${"  ".repeat(b.depth)}${b.type}${b.text ? ' "' + b.text + '"' : ""}${b.state.length ? "  (" + b.state.join(", ") + ")" : ""}`);
     const emptyCols = canvas.blocks.filter((b) => b.state.includes("empty") && b.type === "core/column").length;
     const pluses = canvas.items.filter((i) => i.block === "core/column" && i.name === "Add block").length;
-    if (emptyCols > pluses) out.push("  An empty column shows its + (Add block) only while it is selected: click the column first.");
+    if (emptyCols) out.push("  An empty column takes a click itself until it is selected: click the column first, then its + (Add block).");
   }
 
   // The screenshot, with the numbers drawn on

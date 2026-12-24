@@ -325,8 +325,12 @@ export async function run(flowFile, outArg) {
     const places = {};
     for (const [key, loc] of Object.entries(marks)) {
       const b = await loc.first().boundingBox({ timeout: 4000 }).catch(() => null);
-      if (b) places[key] = { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) };
-      else console.warn("  no place found for", key, "in", name);
+      if (b) {
+        places[key] = { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) };
+        // The video shows only the window: a place past its edge cannot be pointed at (clicking it would also scroll the page)
+        if (b.y + b.height / 2 > view.height || b.x + b.width / 2 > view.width || b.y + b.height / 2 < 0 || b.x + b.width / 2 < 0)
+          console.warn("  the place", key, "in", name, "is outside the " + view.width + "x" + view.height + " window (at " + Math.round(b.x) + "," + Math.round(b.y) + "): scroll it into view and snap again, or use the keyboard (Enter in a form)");
+      } else console.warn("  no place found for", key, "in", name);
     }
     const d = await page.evaluate(serializeInPage, hover);
     for (const href of d.missing) console.warn("  could not read styles from", href);

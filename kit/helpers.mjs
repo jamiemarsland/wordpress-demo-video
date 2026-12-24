@@ -109,6 +109,15 @@ export async function steadyToolbar(page, hide = true) {
 export async function closeInserter(page) {
   const plus = page.locator(".editor-document-tools__inserter-toggle").first();
   if (await page.locator(".block-editor-inserter__menu").count()) { await plus.click(); await page.waitForTimeout(500); }
+  // Closing it leaves the keyboard on the + button, so typing would go nowhere. Put it back in the new block's text.
+  const f = page.frame({ name: "editor-canvas" });
+  if (f) await f.evaluate(() => {
+    const el = document.querySelector(".is-selected[contenteditable=true], .is-selected [contenteditable=true]");
+    if (!el) return;
+    el.focus();
+    const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  }).catch(() => {});
   return plus;
 }
 

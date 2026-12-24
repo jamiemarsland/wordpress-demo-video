@@ -85,7 +85,8 @@ install software for them without asking.
    button. Things it has caught: a new page's "Choose a pattern" window
    (`openEditor` now turns it off; `patterns: true` keeps it), the Columns
    layout buttons ("Two columns; equal split"), and an empty column's +
-   ("Add block"), which shows only once the column is selected.
+   ("Add block"): an unselected column takes the click itself, even when its
+   + is on screen, so click the column first, then its +.
 
 4. **Write the scene as a list of steps** in `steps.mjs`, beside `flow.mjs`.
    Start from the template's own: `cp steps.example.mjs steps.mjs`.
@@ -194,6 +195,10 @@ install software for them without asking.
   those with focus kept: `saveSiteEditor` does.
 - **A menu or tooltip that opens on hover** needs its own snap: hover the
   thing with `locator.hover()`, wait for it to show, then snap.
+- **wp-admin screens are copied at 1280x720**, so a form's submit button (Add
+  Category, Save Changes) is often below the bottom edge. The capture warns
+  when a place is outside the window; press Enter in the form's field instead
+  of clicking a button the video can't show.
 - **Flows must be safe to run twice.** `make.sh` is run again for every
   change, often on the same WordPress. Setup that adds something (a picture,
   a page, a plugin) checks whether it is already there first, as `uploadMedia` in `kit/helpers.mjs` does. A flow whose result cannot be
@@ -272,7 +277,8 @@ install software for them without asking.
   - `inserterShot(page, snap, name, "image", "Image")`: the inserter opened and
     searched, with the block about to be picked. Returns the item to click.
     Use it so a block is seen being added, not appearing from nowhere. Then
-    `closeInserter(page)`: WordPress leaves the inserter open. In the scene,
+    `closeInserter(page)`: WordPress leaves the inserter open (it also puts the
+    keyboard back in the new block, so typing straight after it works). In the scene,
     type the search with `write(node, text, caret, "")` so the box starts empty.
   - `pickColor(page, snap, "Background", "Accent 1", as)`: a block colour. In
     7.x the text colour is in the Typography panel and the background in
