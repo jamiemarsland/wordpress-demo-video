@@ -17,8 +17,9 @@
 //        `seconds`; the steps after it carry on meanwhile (hold: true waits for it). A zoom never starts until
 //        the one before has come back out
 //   { wait: 0.8 }                                         hold for that many seconds
-// Typing can name the field by a place instead of a selector: { type: "24", at: "radius" } types into whatever
-// sits at that place on the screen (an id like #inspector-input-control-2 can change from one copy to the next).
+// Typing into a form field (a box in a panel or picker) can name it by a place instead of a selector:
+// { type: "24", at: "radius" } (an id like #inspector-input-control-2 can change from one copy to the next).
+// Text in the writing area (a heading, a paragraph) needs into: a selector and canvas: true.
 // steps.mjs can also export `card = { title, kicker, end }`: the words on the opening and closing cards.
 // A place is a name given to snap() in the flow; add @fx,fy to aim inside it ("styles@0.8,0.5").
 // Times are worked out so no screen shows for under 0.6 s and the pointer never jumps.
@@ -119,7 +120,8 @@ const story = `      /* ── The demo: written by kit/steps.mjs from steps.mjs
             const p = at(y.s, y.at[0], y.at[1], y.at[2]), d = page(y.s);
             let n = d && d.elementFromPoint(p.x / ZOOM, p.y / ZOOM);
             if (n && n.tagName === "IFRAME") { const r = n.getBoundingClientRect(); try { n = n.contentDocument.elementFromPoint(p.x / ZOOM - r.left, p.y / ZOOM - r.top); } catch (e) {} }
-            if (n && !/^(INPUT|TEXTAREA)$/.test(n.tagName)) n = n.querySelector("input,textarea") || n.closest("[contenteditable]") || n;
+            // only a form field (a box in a panel or picker): text in the writing area needs into: and canvas: true
+            if (n && !/^(INPUT|TEXTAREA)$/.test(n.tagName)) n = n.querySelector("input,textarea") || (n.closest("label, .components-base-control") || {}).querySelector?.("input,textarea") || null;
             y.node = n || null;
           }
           const doc = y.canvas ? canvas(y.s) : page(y.s);

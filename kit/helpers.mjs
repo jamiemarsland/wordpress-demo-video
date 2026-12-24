@@ -55,8 +55,10 @@ export async function sidebarTab(page, name) {
   const scope = page.locator(".editor-sidebar, .interface-complementary-area");
   let tab = scope.locator(`[role="tab"][aria-label="${name}"]`).first();
   if (!(await tab.count())) tab = scope.getByRole("tab", { name, exact: true }).first();
-  if (await tab.count()) { await tab.click(); await page.waitForTimeout(500); }
-  return tab;
+  if (await tab.count()) { await tab.click(); await page.waitForTimeout(500); return tab; }
+  // Some blocks have no tabs at all (a Group in 7.2): their colour and other panels are shown directly
+  console.warn(`  sidebarTab: this block's sidebar has no "${name}" tab; its panels are shown without one`);
+  return null;
 }
 
 // A panel in the block sidebar by its heading, or the start of it ("Border" finds "Borders"; also "Typography",
@@ -113,8 +115,10 @@ export async function closeInserter(page) {
 // The block inserter, searched, with the block about to be picked: one snap for "press the plus, pick X".
 // Leaves the inserter open: click `item`, then closeInserter(page). Places: plus, search, item. In the scene,
 // type the search into ".block-editor-inserter__search input" with start "" so the box starts empty.
-export async function inserterShot(page, snap, name, query, label = query) {
+// { before: "name" } also snaps the screen before the inserter opens, with `plus` marked, for the click on it.
+export async function inserterShot(page, snap, name, query, label = query, { before } = {}) {
   const plus = page.locator(".editor-document-tools__inserter-toggle").first();
+  if (before) { await away(page); await snap(before, { plus }, { hover: false }); }
   if (!(await page.locator(".block-editor-inserter__menu").count())) { await plus.click(); await page.waitForTimeout(1000); }
   const search = page.locator(".block-editor-inserter__search input").first();
   await search.fill(query); await page.waitForTimeout(1200);
@@ -128,10 +132,12 @@ export async function inserterShot(page, snap, name, query, label = query) {
 
 // A colour for the selected block, from its sidebar: `which` is "Text" or "Background", `swatch` the palette
 // name ("Accent 1", "Base"). In 7.x text colour sits in the Typography panel and the background in Background.
-// Snaps `as` with the palette open (places: item, swatch).
-export async function pickColor(page, snap, which, swatch, as) {
+// Snaps `as` with the palette open (places: item, swatch); { before: "name" } also snaps the screen before,
+// with `item` marked, for the click that opens it.
+export async function pickColor(page, snap, which, swatch, as, { before } = {}) {
   const panel = await openPanel(page, which === "Text" ? "Typography" : "Background");
   const item = panel.locator(".block-editor-panel-color-gradient-settings__dropdown").filter({ hasText: /^\s*Color\s*$/ }).first();
+  if (before) { await away(page); await snap(before, { item }, { hover: false }); }
   await item.click(); await page.waitForTimeout(700);
   const sw = page.locator(`.components-popover [aria-label="${swatch}"]`).first();
   await away(page); await snap(as, { item, swatch: sw }, { hover: false });
@@ -171,6 +177,18 @@ export async function resetStyles(page) {
   });
 }
 
+// Open the Site Editor at its menu (Styles, Navigation, Pages...), with the welcome guides off. Use this, not
+// openEditor: openEditor waits for the editing canvas, which the menu view does not have until you open a page or
+// template (openEditor(".../site-editor.php?canvas=edit") is for editing a template directly).
+export async function siteEditor(page, WP, path = "/wp-admin/site-editor.php") {
+  await page.goto(WP + path, { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => window.wp && wp.data && wp.data.dispatch("core/preferences"), null, { timeout: 90000 });
+  await page.evaluate(() => { const s = wp.data.dispatch("core/preferences").set; for (const sc of ["core/edit-site", "core/edit-post"]) for (const k of ["welcomeGuide", "welcomeGuideStyles", "welcomeGuidePage", "welcomeGuideTemplate"]) s(sc, k, false); });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".edit-site-sidebar-navigation-item, .edit-site-layout__sidebar").first().waitFor({ timeout: 90000 });
+  await page.waitForTimeout(2000); await page.keyboard.press("Escape").catch(() => {});
+}
+
 // Open the Site Editor's Styles panel. The Site Editor remembers a panel left open last time, and clicking
 // Styles then closes it, so this checks first. Returns the Styles item for a pointer place.
 export async function openStyles(page) {
@@ -182,7 +200,14 @@ export async function openStyles(page) {
 }
 
 // In Styles: Colors, Edit palette, click a colour by its name ("Accent 1", "Base"), type a hex, close the picker.
-// Snaps "<as>-colors", "<as>-palette" and "<as>-picker" (places: colors, edit, swatch, hex). Run openStyles first.
+// Snaps, in order (places in brackets):
+//   <as>-colors   Styles, before Colors is clicked (colors)
+//   <as>-palette  Colors, before Edit palette (edit)
+//   <as>-swatches the palette, before the colour is clicked (swatch)
+//   <as>-picker   the picker open, still the old colour (swatch, hex): type the new hex here in the scene,
+//                 { type: "E5482D", at: "hex", start: "" }
+//   <as>-picked   the new colour in place (swatch, hex)
+// Run openStyles first.
 export async function setPaletteColor(page, snap, name, hex, as = "palette") {
   const colors = page.getByRole("button", { name: /^Colors$/ }).first();
   await away(page); await snap(as + "-colors", { colors }, { hover: false });
@@ -193,21 +218,25 @@ export async function setPaletteColor(page, snap, name, hex, as = "palette") {
   // The theme's swatches, in order; found by their name
   const swatch = page.locator(`.components-circular-option-picker__option[aria-label*="${name}"], [role="option"][aria-label*="${name}"]`).first();
   const sw = (await swatch.count()) ? swatch : page.locator(`[aria-label="${name}"]`).first();
+  await away(page); await snap(as + "-swatches", { swatch: sw }, { hover: false });
   await sw.click(); await page.waitForTimeout(900);
   // The popover's visible text box (its first input sits under the colour square and cannot be clicked)
   const hexBox = page.locator(".components-popover input:not([aria-hidden]):not([type=range])").last();
+  await away(page); await snap(as + "-picker", { swatch: sw, hex: hexBox }, { hover: false });
   await hexBox.focus(); await hexBox.selectText().catch(() => {});
   await page.keyboard.press(process.platform === "darwin" ? "Meta+A" : "Control+A");
   await page.keyboard.type(hex.replace(/^#/, ""), { delay: 30 }); await page.keyboard.press("Tab"); await page.waitForTimeout(700);
-  await away(page); await snap(as + "-picker", { swatch: sw, hex: hexBox }, { hover: false });
+  await away(page); await snap(as + "-picked", { swatch: sw, hex: hexBox }, { hover: false });
   await sw.click({ force: true }); await page.waitForTimeout(600); // a second click closes the picker
 }
 
 // The Site Editor saves in two steps: Save, then a panel ("Are you ready to save?") with its own Save.
 // That panel shows only while the keyboard is in it, so it is snapped with focus kept (not hover: false).
-// Snaps "<as>-review" and "<as>-saved" (places: save, confirm, notice).
+// Snaps "<as>-before" (save: the button, before it is clicked), "<as>-review" and "<as>-saved" (places: save,
+// confirm, notice).
 export async function saveSiteEditor(page, snap, as = "save") {
   const save = page.locator(".edit-site-save-hub__button, .edit-site-save-hub button, .editor-header__settings button").filter({ hasText: /^Save|Review/ }).first();
+  await away(page); await snap(as + "-before", { save }, { hover: false });
   await save.click(); await page.waitForTimeout(1200);
   const confirm = page.locator(".entities-saved-states__save-button, .editor-entities-saved-states__save-button").first();
   if (await confirm.count()) {

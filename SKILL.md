@@ -69,6 +69,7 @@ install software for them without asking.
    moment the video needs a screen. Rules for flows are below.
 
 4. **Write the scene as a list of steps** in `steps.mjs`, beside `flow.mjs`.
+   Start from the template's own: `cp steps.example.mjs steps.mjs`.
    `make.sh` turns it into the scene (`kit/steps.mjs` works out every time, the
    pointer path, typing, zooms and captions; nothing is timed by hand):
 
@@ -98,9 +99,11 @@ install software for them without asking.
 
    `steps.mjs` can also set the cards' words:
    `export const card = { title: "…", kicker: "…", end: "Your turn." };`
-   (apostrophes are fine). A typed step can name its field by a place,
-   `{ type: "24", at: "radius" }`, instead of a selector: ids such as
-   `#inspector-input-control-2` change between copies.
+   (apostrophes are fine). A typed step into a form field (a box in a panel
+   or picker) can name it by a place, `{ type: "24", at: "radius" }`, instead
+   of a selector: ids such as `#inspector-input-control-2` change between
+   copies. Text in the writing area (a heading, a paragraph) needs `into:` a
+   selector and `canvas: true`.
 
    Other steps: `{ point: "place", on }` glides without clicking, and a typed
    step takes `start: ""` to begin from an empty box (a search field) and
@@ -240,6 +243,8 @@ install software for them without asking.
     Snaps `<as>-library` and `<as>-picked` (places: `tab`, `thumb`, `select`).
   - `sidebarTab(page, "Styles")`: the block sidebar's tabs are icons, found by
     label ("Settings", "Styles"). Colours, borders and sizes are under Styles.
+    Some blocks have no tabs (a Group in 7.2): it then returns null and says so,
+    and the panels are there without one.
   - `openPanel(page, "Border", { add: "Radius" })`: a sidebar panel by its
     heading, scrolled into view. `add` turns on a setting the panel hides.
   - `field(panel, "Radius")`: a box in a panel by its label. The Border
@@ -258,13 +263,23 @@ install software for them without asking.
     may start on another theme ("Ipsum"), and the REST API cannot switch one.
   - `resetStyles(page)`: setup. Puts colours and fonts back as the theme made
     them, so a flow that changes Styles can run twice.
+  - `siteEditor(page, WP)`: open the Site Editor at its menu (Styles,
+    Navigation, Pages). Use it instead of `openEditor`, which waits for an
+    editing canvas the menu does not have.
   - `openStyles(page)`: the Site Editor's Styles. It remembers a panel left
     open last time, and clicking Styles would then close it.
   - `setPaletteColor(page, snap, "Accent 1", "#E5482D", as)`: Colors, Edit
-    palette, the colour, its hex typed.
+    palette, the colour, its hex. Snaps every screen in order, with the place
+    for each click: `<as>-colors`, `-palette`, `-swatches`, `-picker` (the old
+    colour still showing: type the hex there with `{ type: "E5482D", at: "hex",
+    start: "" }`) and `-picked`.
   - `saveSiteEditor(page, snap, as)`: the Site Editor saves in two steps; the
     "Are you ready to save?" panel is drawn only while it has focus, so it is
-    snapped with focus kept.
+    snapped with focus kept. Snaps `<as>-before` (place `save`), `-review`
+    (`confirm`) and `-saved` (`notice`).
+  - **The screen before a click.** A step that clicks needs that place on the
+    screen *before* the click. `inserterShot` and `pickColor` take
+    `{ before: "name" }` to snap that screen too (with `plus` or `item`).
   - `pickGroupLayout(page, canvas, snap, "Group", as)`: a new Group block asks
     for a layout first (Group, Row, Stack, Grid).
   - `quickInsert(page, snap, appender, "Paragraph", as)`: the + inside an empty
