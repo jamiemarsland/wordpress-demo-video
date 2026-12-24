@@ -66,9 +66,47 @@ install software for them without asking.
    real clicks and real typing, and call `snap("name", { places })` at each
    moment the video needs a screen. Rules for flows are below.
 
-4. **Write the scene** in `compositions/editor.html`. Keep the helpers at the
-   top of the script as they are and change the story: the list of screens, the
-   times in `T`, what is typed where, the pointer path, the zooms, the captions.
+4. **Write the scene as a list of steps** in `steps.mjs`, beside `flow.mjs`.
+   `make.sh` turns it into the scene (`kit/steps.mjs` works out every time, the
+   pointer path, typing, zooms and captions; nothing is timed by hand):
+
+   ```js
+   export const steps = [
+     { screen: "empty" },
+     { caption: "Give your post a title" },
+     { click: "title@0.16,0.55", then: "title" },          // a place from snap(); @ aims inside it
+     { type: "Notes from a week in Lisbon", into: ".editor-post-title", canvas: true },
+     { caption: "Write" },
+     { screen: "paragraph-empty" },
+     { type: "We landed with no plan beyond good coffee.", into: "p.wp-block-paragraph", canvas: true, on: "paragraph" },
+     { zoom: "paragraph", on: "paragraph", scale: 1.4, seconds: 2.5 },  // in, and back out after 2.5 s
+     { caption: "Publish" },
+     { click: "publish", on: "paragraph", then: "published" },
+     { wait: 1.5 },
+   ];
+   ```
+
+   A zoom carries on while the next steps play, and comes back out after
+   `seconds`; `hold: true` waits for it. A zoom never starts until the one
+   before has come back out, so two in a row do not bounce.
+
+   After changing only `steps.mjs`, re-render without copying the screens
+   again: `make.sh --scene <demo folder>` (about 40 seconds). `VIDEO=demo.mp4`
+   names the video; by default it is `<folder>.mp4`.
+
+   Other steps: `{ point: "place", on }` glides without clicking, and a typed
+   step takes `start: ""` to begin from an empty box (a search field) and
+   `seconds` to set its pace.
+
+   Every place a step clicks must be given to `snap()` on that screen; the
+   tool stops and names any that are missing. `canvas: true` is for text
+   inside the writing area. A screen never shows for under 0.6 s. Run
+   `node <this skill>/kit/steps.mjs <demo folder>` to write the scene without
+   rendering, then `npx hyperframes snapshot --at <seconds>` to look.
+
+   Write the scene by hand in `compositions/editor.html` only for what the
+   list cannot say (a button showing busy, a value that follows the typing
+   elsewhere on screen). Keep the helpers at the top of the script as they are.
 
 5. **Make it.**
 

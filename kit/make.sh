@@ -2,17 +2,20 @@
 # Make (or remake) a demo video from a running WordPress.
 #   make.sh <demo folder>            copy the screens, check, render and audit
 #   make.sh --capture <demo folder>  copy the screens only (to see them and their places before writing the scene)
+#   make.sh --scene <demo folder>    no new copy: write the scene from steps.mjs, check, render and audit
+#   VIDEO=<name>.mp4 names the video (default <folder>.mp4)
 # Copies the screens the demo's flow.mjs asks for, checks the copies against the live screens,
 # says which screens changed since last time, then checks and renders the video,
 # and audits it for flashes, blinks, judder and loudness.
 set -e
 KIT="$(cd "$(dirname "$0")" && pwd)"
-ONLY_CAPTURE=""; [ "$1" = "--capture" ] && { ONLY_CAPTURE=1; shift; }
+ONLY_CAPTURE=""; ONLY_SCENE=""; [ "$1" = "--capture" ] && { ONLY_CAPTURE=1; shift; }; [ "$1" = "--scene" ] && { ONLY_SCENE=1; shift; }
 PROJECT="$(cd "$1" 2>/dev/null && pwd)" || { echo "usage: make.sh <demo folder>"; exit 1; }
 [ -f "$PROJECT/flow.mjs" ] || { echo "No flow.mjs in $PROJECT"; exit 1; }
 WP="${WP_URL:-http://127.0.0.1:${PORT:-9400}}"
 export WP_URL="$WP" # capture.mjs reads WP_URL
-if grep -q '^export const app' "$PROJECT/flow.mjs"; then
+if [ -n "$ONLY_SCENE" ]; then :
+elif grep -q '^export const app' "$PROJECT/flow.mjs"; then
   # A desktop app flow (WordPress Studio): needs the separate copy that studio-start.sh starts
   PORT="${STUDIO_PORT:-9333}"
   ready() { curl -s -m 3 "http://127.0.0.1:$PORT/json/list" 2>/dev/null | grep -q '"type": "page"'; }
@@ -31,7 +34,7 @@ NAME=$(node -e "import('file://$PROJECT/flow.mjs').then(m => console.log(m.name)
 OUT="$PROJECT/assets/captured/$NAME"
 # The video must load the screens this flow copies. A new demo starts as a copy of another, and a flow that was
 # given a new name while the video still loads the old screens would quietly render the old demo.
-if ! grep -q "assets/captured/$NAME/" "$PROJECT/index.html" "$PROJECT"/compositions/*.html 2>/dev/null; then
+if [ ! -f "$PROJECT/steps.mjs" ] && ! grep -q "assets/captured/$NAME/" "$PROJECT/index.html" "$PROJECT"/compositions/*.html 2>/dev/null; then
   echo "The video does not load this flow's screens. flow.mjs is named \"$NAME\", so these must say \"$NAME\" too:"
   echo "  index.html             <script src=\"assets/captured/$NAME/states.js\">"
   echo "  compositions/*.html    every <iframe src=\"assets/captured/$NAME/...html\">, and window.__captured[\"$NAME\"]"
@@ -46,6 +49,7 @@ PREV="$PROJECT/.previous"
 rm -rf "$PREV"
 [ -d "$OUT" ] && cp -R "$OUT" "$PREV"
 
+if [ -z "$ONLY_SCENE" ]; then
 node "$KIT/capture.mjs" "$PROJECT/flow.mjs" "$OUT"
 node "$KIT/verify.mjs" "$OUT"
 if [ -n "$ONLY_CAPTURE" ]; then echo "Screens copied to $OUT (open the .png files; places are in states.json). Not rendered."; exit 0; fi
@@ -101,6 +105,9 @@ if [ -d "$PREV" ]; then
   [ -n "$SMALL" ] && echo "  \"Nearly the same\" is usually a time shown on screen, a caret, or something still easing in. Look only if that area matters."
 fi
 
+fi # end of the copy (skipped with --scene)
+# A demo written as a list of steps gets its scene written from them
+[ -f "$PROJECT/steps.mjs" ] && { node "$KIT/steps.mjs" "$PROJECT" || exit 1; }
 cd "$PROJECT"
 # The video is <folder>.mp4 unless VIDEO=<name>.mp4 says otherwise
 VIDEO="${VIDEO:-$(basename "$PROJECT").mp4}"
