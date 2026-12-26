@@ -38,6 +38,15 @@ if [ -n "$EXPLORE_ONLY" ]; then
   echo "What is on each screen: $PROJECT/explore/explore-<snap name>.txt and .png (and explore-failed.* if the flow broke)."
   exit 0
 fi
+# The renderer refuses to start with under 1 GB free, and it says so only after the screens are copied. Look now.
+for where in "$PROJECT" "${TMPDIR:-/tmp}"; do
+  free=$(df -Pk "$where" 2>/dev/null | awk 'NR == 2 { print int($4 / 1024) }')
+  if [ -n "$free" ] && [ "$free" -lt 1200 ]; then
+    echo "Low disk space: $free MB free at $where. A demo's screens take about 100 MB and the render needs 1 GB."
+    [ -n "$ONLY_CAPTURE" ] || { echo "Free some space and run this again."; exit 1; }
+    break
+  fi
+done
 NAME=$(node -e "import('file://$PROJECT/flow.mjs').then(m => console.log(m.name))")
 OUT="$PROJECT/assets/captured/$NAME"
 # The video must load the screens this flow copies. A new demo starts as a copy of another, and a flow that was
@@ -53,14 +62,14 @@ for old in "$PROJECT"/assets/captured/*/; do
   old="${old%/}"
   [ -f "$old/states.json" ] && [ "$old" != "$OUT" ] && ! grep -q "assets/captured/$(basename "$old")/" "$PROJECT/index.html" "$PROJECT"/compositions/*.html 2>/dev/null && echo "Not used by this demo any more (safe to delete): $old"
 done
+# The last copy is kept only while this run compares with it (cp -c shares the disk space on a Mac)
 PREV="$PROJECT/.previous"
 rm -rf "$PREV"
-[ -d "$OUT" ] && cp -R "$OUT" "$PREV"
+if [ -z "$ONLY_SCENE$ONLY_CAPTURE" ] && [ -d "$OUT" ]; then cp -Rc "$OUT" "$PREV" 2>/dev/null || { rm -rf "$PREV"; cp -R "$OUT" "$PREV"; }; fi
 
 if [ -z "$ONLY_SCENE" ]; then
 node "$KIT/capture.mjs" "$PROJECT/flow.mjs" "$OUT"
 node "$KIT/verify.mjs" "$OUT"
-if [ -n "$ONLY_CAPTURE" ]; then echo "Screens copied to $OUT (open the .png files; places are in states.json). Not rendered."; exit 0; fi
 
 # 0 means identical pixels; under 0.5 is invisible
 diff_of() {
@@ -81,6 +90,7 @@ if [ -n "$LOOK" ]; then
   echo "  Open <name>.png (live) beside <name>.copy.png (the copy) in $OUT and find what differs before using the video."
   echo "  Usual causes: something shown only while the mouse or keyboard is on it, a screen copied before it finished loading."
 fi
+if [ -n "$ONLY_CAPTURE" ]; then echo "Screens copied to $OUT (open the .png files; places are in states.json). Not rendered."; exit 0; fi
 # How much of the screen is different, and where. An average over the whole picture cannot tell a clock that
 # ticked from a button that moved, so this counts the pixels that clearly differ and finds the area they are in.
 change_of() {
@@ -111,6 +121,7 @@ if [ -d "$PREV" ]; then
     case "$c" in nearly*) SMALL=1;; esac
   done
   [ -n "$SMALL" ] && echo "  \"Nearly the same\" is usually a time shown on screen, a caret, or something still easing in. Look only if that area matters."
+  rm -rf "$PREV"
 fi
 
 fi # end of the copy (skipped with --scene)

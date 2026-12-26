@@ -12,13 +12,15 @@
 //   { point: "publish", on: "paragraph" }                 glide there without clicking
 //   { type: "Fresh from the oven", into: ".editor-post-title", on: "title", canvas: true }
 //        type text into an element of a screen (canvas: true when it is inside the writing area);
-//        start: "" to begin from an empty box; seconds: to set how long the typing takes
+//        start: "" to begin from an empty box (leave it out when the box holds a value: that stays until the
+//        first key); seconds: to set how long the typing takes
 //   { zoom: "title", on: "title", scale: 1.4, seconds: 3 } the camera moves in on a place, and back out after
 //        `seconds`; the steps after it carry on meanwhile (hold: true waits for it). A zoom never starts until
 //        the one before has come back out
 //   { wait: 0.8 }                                         hold for that many seconds
 // Typing into a form field (a box in a panel or picker) can name it by a place instead of a selector:
 // { type: "24", at: "radius" } (an id like #inspector-input-control-2 can change from one copy to the next).
+// With at:, the pointer goes to the field first if it is not there already.
 // Text in the writing area (a heading, a paragraph) needs into: a selector and canvas: true.
 // steps.mjs can also export `card = { title, kicker, end }`: the words on the opening and closing cards.
 // A place is a name given to snap() in the flow; add @fx,fy to aim inside it ("styles@0.8,0.5").
@@ -35,7 +37,7 @@ if (!fs.existsSync(statesFile)) { console.error("No copied screens yet. Run firs
 const ST = JSON.parse(fs.readFileSync(statesFile, "utf8"));
 const MK = Object.fromEntries(ST.states.map((s) => [s.name, s.marks]));
 const { steps, intro = 1.9, card = {} } = await import(pathToFileURL(path.join(dir, "steps.mjs")).href + "?t=" + Date.now());
-const problems = [];
+const problems = [], notes = [];
 
 let cur = intro + 0.4, screen = ST.states[0].name, shownAt = 0, pos = { x: 1010, y: 720 }, P0 = pos;
 const shows = [[0, screen]], moves = [], clicks = [], types = [], zooms = [], captions = [];
@@ -69,7 +71,15 @@ for (const s of steps) {
     const on = s.on || screen; if (on !== screen) cur = show(on, cur);
     const secs = s.seconds || Math.min(3, Math.max(0.5, s.type.length * 0.055));
     const atp = s.at ? place(on, s.at) : null;
-    types.push({ s: on, sel: s.into, at: atp && [atp.k, atp.fx, atp.fy], text: s.type, a: +cur.toFixed(2), b: +(cur + secs).toFixed(2), canvas: !!s.canvas, start: s.start, seed: types.length * 7 + 3 });
+    // Someone about to type has the pointer on the field, not on the last button they pressed
+    const m = atp && MK[on]?.[atp.k], x = pos.x / 1.5, y = pos.y / 1.5;
+    const over = m && x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h;
+    if (m && !over) cur = glideTo(atp, cur) + 0.15;
+    if (!s.at && s.into && !s.canvas) notes.push(`typing "${s.type}": the pointer stays where it was. Mark the field in snap() and use at: instead of into: to move it there`);
+    // The text cursor shows only over something you can type in: that field, or the writing area below the top bars
+    const view = ST.viewport || { width: 1280, height: 720 };
+    const beam = m ? true : !!s.canvas && pos.y / 1.5 > 96 && pos.x / 1.5 < view.width - 280;
+    types.push({ beam, s: on, sel: s.into, at: atp && [atp.k, atp.fx, atp.fy], text: s.type, a: +cur.toFixed(2), b: +(cur + secs).toFixed(2), canvas: !!s.canvas, start: s.start, seed: types.length * 7 + 3 });
     if (!s.into && !s.at) problems.push(`typing "${s.type}" needs into: a selector, or at: a place`);
     cur += secs + 0.4;
   } else if (s.zoom) {
@@ -87,6 +97,7 @@ for (const s of steps) {
 const OUTRO = +(Math.max(cur, ...zooms.map((z) => z[3])) + 1.2).toFixed(2), END = +(OUTRO + 2.7).toFixed(2);
 if (captions.length) captions[captions.length - 1][2] = OUTRO - 0.2;
 if (problems.length) { console.error("Fix these in steps.mjs (or the flow's snap places):\n  " + [...new Set(problems)].join("\n  ")); process.exit(1); }
+if (notes.length) console.log("Worth a look in steps.mjs:\n  " + [...new Set(notes)].join("\n  "));
 
 // The scene: the screens it loads, and the story between the template's markers
 const sceneFile = path.join(dir, "compositions/editor.html");
@@ -139,7 +150,7 @@ const story = `      /* ── The demo: written by kit/steps.mjs from steps.mjs
         $("#rs-caption").style.opacity = String(Math.max(0, alpha));
         showDots(t);
         if (SELECTED) $("#rs-select-label").style.opacity = String(Math.max(0, 1 - (Number(gsap.getProperty("#rs-cam", "scaleX")) - 1) / 0.08));
-        cursor(D.types.some((y) => t >= y.a - 0.2 && t < y.b + 0.3) ? "text" : "arrow");
+        cursor(D.types.some((y) => y.beam && t >= y.a - 0.2 && t < y.b + 0.3) ? "text" : "arrow");
       };
 
       // Pointer, clicks and camera

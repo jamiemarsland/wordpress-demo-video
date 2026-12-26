@@ -42,7 +42,9 @@ install software for them without asking.
    npx @wp-playground/cli@latest server --port=9400 --login
    ```
 
-   It is a throwaway WordPress on this machine. On another port, pass the same
+   It is a throwaway WordPress on this machine. **Go straight on: `make.sh`
+   waits until it is up and signed in.** Don't write your own check: a plain
+   `curl` never gets past the login redirect. On another port, pass the same
    port to `make.sh` as `PORT=<port>` (or the whole address as `WP_URL`). When the demo is done, stop
    it: only the one you started, by its task or process id. To copy from another site
    instead, set `WP_URL`; that site must already be signed in for the browser
@@ -98,8 +100,9 @@ install software for them without asking.
    button. Things it has caught: a new page's "Choose a pattern" window
    (`openEditor` now turns it off; `patterns: true` keeps it), the Columns
    layout buttons ("Two columns; equal split"), and an empty column's +
-   ("Add block"): an unselected column takes the click itself, even when its
-   + is on screen, so click the column first, then its +.
+   ("Add block"). Choosing a layout selects the first column, so click its +
+   straight away. The other columns take the click themselves until selected,
+   even with their + on screen: click the column first, then its +.
 
 4. **Write the scene as a list of steps** in `steps.mjs`, beside `flow.mjs`.
    Start from the template's own: `cp steps.example.mjs steps.mjs`.
@@ -142,8 +145,14 @@ install software for them without asking.
    selector and `canvas: true`.
 
    Other steps: `{ point: "place", on }` glides without clicking, and a typed
-   step takes `start: ""` to begin from an empty box (a search field) and
-   `seconds` to set its pace.
+   step takes `seconds` to set its pace and `start: ""` to begin from an empty
+   box. Use `start: ""` only for a box that was empty before the typing (a
+   search, copied with the search already in it). A box that held a value (a
+   colour's hex, a radius) keeps it until the first key, so leave `start` out.
+
+   With `at:`, the pointer goes to the field before the typing. With `into:`
+   it stays where it was, so mark the field in `snap()` and use `at:` for any
+   form field: `{ type: "image", at: "search", start: "" }`.
 
    Every place a step clicks must be given to `snap()` on that screen; the
    tool stops and names any that are missing. `canvas: true` is for text
@@ -269,7 +278,9 @@ install software for them without asking.
   the person's picture is tall, upload a widescreen crop of it (for example
   `ffmpeg -i in.png -vf "crop=iw:iw*9/16" wide.png`) and say so in the report.
 - `openEditor` works for the post editor and the site editor
-  (`/wp-admin/site-editor.php?canvas=edit`). It dismisses the welcome guides.
+  (`/wp-admin/site-editor.php?canvas=edit`). It dismisses the welcome guides,
+  and closes the sidebar panels an earlier run left open (Categories, Tags), so
+  each starts closed: show the click that opens it.
   To open a post or page that already exists, pass its edit path:
   `openEditor("/wp-admin/post.php?post=" + id + "&action=edit")`, or
   `openEditor(post.edit)` with what `ensurePost` returned. Leaving an editor
@@ -309,7 +320,8 @@ install software for them without asking.
   (and for anything they don't cover, take the selectors from `make.sh --explore`):
   - `away(page)`: move the mouse where it leaves no hover look.
   - `uploadMedia(page, file, { title, alt })`: put a picture from disk into the
-    Media Library, once. Setup, not snapped.
+    Media Library, once. Setup, not snapped. If the file has changed since (a
+    new crop), it replaces the picture of that title in the library.
   - `pickFromLibrary(page, snap, title, as)`: in the media window, switch to
     the library if it opened on Upload, click the picture and press Select.
     Snaps `<as>-library` and `<as>-picked` (places: `tab`, `thumb`, `select`).
@@ -326,12 +338,13 @@ install software for them without asking.
     Use it so a block is seen being added, not appearing from nowhere. Then
     `closeInserter(page)`: WordPress leaves the inserter open (it also puts the
     keyboard back in the new block, so typing straight after it works). In the scene,
-    type the search with `write(node, text, caret, "")` so the box starts empty.
+    type the search with `{ type: "image", at: "search", start: "" }`.
   - `pickColor(page, snap, "Background", "Accent 1", as)`: a block colour. In
     7.x the text colour is in the Typography panel and the background in
     Background.
   - `frontPage(page, snap, url, as, places, y)`: the site as a visitor sees it,
-    every picture loaded.
+    every picture loaded and the admin toolbar hidden (`{ toolbar: true }` as
+    the last argument keeps it).
   - `activateTheme(page, WP, "twentytwentyfive")`: setup. The test WordPress
     may start on another theme ("Ipsum"), and the REST API cannot switch one.
   - `resetStyles(page)`: setup. Puts colours and fonts back as the theme made
@@ -354,8 +367,8 @@ install software for them without asking.
   - `setPaletteColor(page, snap, "Accent 1", "#E5482D", as)`: Colors, Edit
     palette, the colour, its hex. Snaps every screen in order, with the place
     for each click: `<as>-colors`, `-palette`, `-swatches`, `-picker` (the old
-    colour still showing: type the hex there with `{ type: "E5482D", at: "hex",
-    start: "" }`) and `-picked`.
+    colour still showing: type the hex there with `{ type: "E5482D", at: "hex"
+    }`, without `start`) and `-picked`.
   - `saveSiteEditor(page, snap, as)`: the Site Editor saves in two steps; the
     "Are you ready to save?" panel is drawn only while it has focus, so it is
     snapped with focus kept. Snaps `<as>-before` (place `save`), `-review`
@@ -366,7 +379,9 @@ install software for them without asking.
   - `pickGroupLayout(page, canvas, snap, "Group", as)`: a new Group block asks
     for a layout first (Group, Row, Stack, Grid).
   - `quickInsert(page, snap, appender, "Paragraph", as)`: the + inside an empty
-    block opens a small inserter, not a paragraph.
+    block opens a small inserter, not a paragraph. The name is matched exactly
+    ("Heading" is not "Heading 2"); a block not among its suggestions is
+    searched for.
 - A flow can return data for the scene (see `examples/guided-prototype/flow.mjs`,
   which returns the theme's real colours). It lands in `states.js` as `data`.
 

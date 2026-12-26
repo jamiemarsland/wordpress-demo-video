@@ -13,12 +13,25 @@ export async function away(page) {
 }
 
 // Put a picture from disk into the Media Library, once (safe to run twice). Setup: not snapped.
-// Returns { id, url }. `title` is how the library and pickFromLibrary find it.
+// Returns { id, url }. `title` is how the library and pickFromLibrary find it. When the file on disk is not the one in
+// the library under that title (a new crop, say), the old one is deleted and this one takes its place.
 export async function uploadMedia(page, file, { title = path.parse(file).name, alt = "" } = {}) {
   await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 90000 });
-  const have = await page.evaluate((t) => wp.apiFetch({ path: "/wp/v2/media?per_page=100&search=" + encodeURIComponent(t) }).then((m) => m.find((x) => x.title.rendered === t)), title);
-  if (have) return { id: have.id, url: have.source_url };
-  const b64 = fs.readFileSync(file).toString("base64"), type = /\.jpe?g$/i.test(file) ? "image/jpeg" : /\.webp$/i.test(file) ? "image/webp" : "image/png";
+  const b64 = fs.readFileSync(file).toString("base64");
+  const have = await page.evaluate(async ([t, b64]) => {
+    const m = (await wp.apiFetch({ path: "/wp/v2/media?context=edit&per_page=100&search=" + encodeURIComponent(t) })).find((x) => x.title.raw === t);
+    if (!m) return null;
+    // A very large picture is served scaled down: compare with the original WordPress keeps beside it
+    const orig = m.media_details?.original_image, url = orig ? m.source_url.replace(/[^/]+$/, encodeURIComponent(orig)) : m.source_url;
+    const old = await fetch(url, { cache: "no-store" }).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+    if (!old) return { id: m.id, url: m.source_url }; // can't tell, so leave it alone
+    const a = new Uint8Array(old), b = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    if (a.length === b.length && a.every((v, i) => v === b[i])) return { id: m.id, url: m.source_url };
+    await wp.apiFetch({ path: `/wp/v2/media/${m.id}?force=true`, method: "DELETE" });
+    return null;
+  }, [title, b64]);
+  if (have) return have;
+  const type = /\.jpe?g$/i.test(file) ? "image/jpeg" : /\.webp$/i.test(file) ? "image/webp" : "image/png";
   return page.evaluate(async ([b64, type, name, title, alt]) => {
     const u = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), f = new FormData();
     f.append("file", new Blob([u], { type }), name); f.append("title", title); f.append("alt_text", alt);
@@ -132,7 +145,7 @@ export async function closeInserter(page) {
 
 // The block inserter, searched, with the block about to be picked: one snap for "press the plus, pick X".
 // Leaves the inserter open: click `item`, then closeInserter(page). Places: plus, search, item. In the scene,
-// type the search into ".block-editor-inserter__search input" with start "" so the box starts empty.
+// type the search with { type: "image", at: "search", start: "" } so the box starts empty.
 // { before: "name" } also snaps the screen before the inserter opens, with `plus` marked, for the click on it.
 export async function inserterShot(page, snap, name, query, label = query, { before } = {}) {
   const plus = page.locator(".editor-document-tools__inserter-toggle").first();
@@ -163,8 +176,11 @@ export async function pickColor(page, snap, which, swatch, as, { before } = {}) 
 }
 
 // The site as a visitor sees it, every picture loaded, scrolled to `y` (or -1 for the bottom). Snaps `as`.
-export async function frontPage(page, snap, url, as, places = {}, y = 0) {
+// The test WordPress is signed in, so its black admin toolbar is hidden, with the gap it leaves; pass
+// { toolbar: true } last to keep it.
+export async function frontPage(page, snap, url, as, places = {}, y = 0, { toolbar = false } = {}) {
   await page.goto(url, { waitUntil: "networkidle" });
+  if (!toolbar) await page.addStyleTag({ content: "#wpadminbar{display:none!important}html{margin-top:0!important;--wp-admin--admin-bar--height:0px!important}" });
   await page.evaluate(() => Promise.all([...document.images].map((i) => ((i.loading = "eager"), i.decode().catch(() => 0)))));
   if (y) await page.evaluate((y) => window.scrollTo(0, y < 0 ? document.body.scrollHeight : y), y);
   await page.waitForTimeout(1000); await away(page);
@@ -240,7 +256,7 @@ export async function openStyles(page, snap, { before } = {}) {
 //   <as>-palette  Colors, before Edit palette (edit)
 //   <as>-swatches the palette, before the colour is clicked (swatch)
 //   <as>-picker   the picker open, still the old colour (swatch, hex): type the new hex here in the scene,
-//                 { type: "E5482D", at: "hex", start: "" }
+//                 { type: "E5482D", at: "hex" } (no start: the old value stays until the first key)
 //   <as>-picked   the new colour in place (swatch, hex)
 // Run openStyles first.
 export async function setPaletteColor(page, snap, name, hex, as = "palette") {
@@ -296,12 +312,22 @@ export async function pickGroupLayout(page, canvas, snap, layout = "Group", as =
 }
 
 // The + inside an empty block (a group, a column) opens a small inserter, not a paragraph. Snaps "<as>" with the
-// block to pick as `item`, then picks it. `appender` is that + (in the canvas).
+// block to pick as `item`, then picks it. `appender` is that + (in the canvas). `block` is matched exactly, so
+// "Heading" is never "Heading 2". It opens on six suggestions that change with use: a block that is not among
+// them is searched for, and the snap then shows its name in the search box (place `search`).
 export async function quickInsert(page, snap, appender, block = "Paragraph", as = "quick-insert") {
   await appender.click(); await page.waitForTimeout(900);
-  const item = page.locator(".block-editor-inserter__quick-inserter, .components-popover").getByRole("option", { name: block }).or(page.locator(".block-editor-inserter__quick-inserter .block-editor-block-types-list__item").filter({ hasText: new RegExp("^\\s*" + block + "\\s*$") })).first();
-  await item.waitFor({ timeout: 15000 });
-  await away(page); await snap(as, { item, appender }, { hover: false });
+  const box = page.locator(".block-editor-inserter__quick-inserter").last();
+  await box.waitFor({ timeout: 15000 });
+  const exact = new RegExp("^\\s*" + block.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$");
+  const item = box.locator(".block-editor-block-types-list__item").filter({ hasText: exact }).first();
+  const search = box.locator("input").first();
+  if (!(await item.count()) && (await search.count())) { await search.fill(block); await page.waitForTimeout(900); }
+  await item.waitFor({ timeout: 8000 }).catch(async () => {
+    const names = (await box.locator(".block-editor-block-types-list__item").allInnerTexts()).map((n) => n.trim());
+    throw new Error(`quickInsert: no block called "${block}" in the small inserter. It offers: ${names.join(", ") || "nothing"}`);
+  });
+  await away(page); await snap(as, (await search.count()) ? { item, appender, search } : { item, appender }, { hover: false });
   await item.click(); await page.waitForTimeout(700);
 }
 

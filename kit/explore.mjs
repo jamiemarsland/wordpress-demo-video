@@ -199,9 +199,10 @@ export async function explore(page, label = "screen", { dir = ".", print = true 
   if (canvas && canvas.blocks.length) {
     out.push("", "[blocks in the canvas]");
     for (const b of canvas.blocks) out.push(`  ${"  ".repeat(b.depth)}${b.type}${b.text ? ' "' + b.text + '"' : ""}${b.state.length ? "  (" + b.state.join(", ") + ")" : ""}`);
-    const emptyCols = canvas.blocks.filter((b) => b.state.includes("empty") && b.type === "core/column").length;
-    const pluses = canvas.items.filter((i) => i.block === "core/column" && i.name === "Add block").length;
-    if (emptyCols) out.push("  An empty column takes a click itself until it is selected: click the column first, then its + (Add block).");
+    const cols = canvas.blocks.filter((b) => b.state.includes("empty") && b.type === "core/column");
+    const ready = cols.some((b) => b.state.includes("selected")), waiting = cols.some((b) => !b.state.includes("selected"));
+    if (ready) out.push("  The selected empty column is ready: click its + (Add block) straight away. A click on the column itself would land on that +.");
+    if (waiting) out.push(`  ${ready ? "The other empty columns take" : "An empty column takes"} a click ${ready ? "themselves" : "itself"} until selected: click the column first, then its + (Add block).`);
   }
 
   // The screenshot, with the numbers drawn on

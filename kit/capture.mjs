@@ -450,6 +450,9 @@ export async function run(flowFile, outArg) {
       set("core", "isPublishSidebarEnabled", !!prepublish);
       // A new page opens a "Choose a pattern" window over the editor; a demo starts from a blank page unless it asks
       set("core", "enableChoosePatternModal", !!patterns);
+      // WordPress remembers which sidebar panels (Categories, Tags) were left open, so an earlier run would change
+      // what this one shows. Start as a new WordPress does: only the first panel open.
+      set("core", "openPanels", ["post-status"]);
       for (const [name, value] of Object.entries(preferences)) {
         const cut = name.lastIndexOf("/");
         set(cut < 0 ? "core" : name.slice(0, cut), name.slice(cut + 1), value);
