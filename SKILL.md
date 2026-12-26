@@ -68,6 +68,19 @@ install software for them without asking.
    real clicks and real typing, and call `snap("name", { places })` at each
    moment the video needs a screen. Rules for flows are below.
 
+   The flow is `export default async function ({ page, snap, drag, openEditor,
+   explore, WP })`. `WP` is the test WordPress's address, from `PORT` or
+   `WP_URL`: `page.goto(WP + "/wp-admin/")`. Use it rather than writing the
+   address into the flow, so the flow works on any port.
+
+   **Screen names the scene already uses** can't be snap names: `caption`,
+   `caption-text`, `pointer`, `window`, `view`, `stage`, `cam`, `frame`, `bg`,
+   `band`, `arrow`, `dots`, `select`, `select-label`, `ripple`, `ibeam`,
+   `resize`, `intro`, `intro-title`, `intro-kicker`, `outro`, `outro-title`,
+   `outro-link`, and in a Short also `heads` and `steps`. Name a screen for
+   what it shows instead (`captioned`, `overlay-on`). `steps.mjs` stops on a
+   clash, but only after the capture, so it costs a capture again.
+
    **On a screen you don't know, explore it first: don't guess names or write
    probe scripts.** Write the flow as far as you know it, with a `snap` where
    you are unsure, and run `make.sh --explore <demo folder>` (about 15
@@ -250,6 +263,11 @@ install software for them without asking.
   pictures they want shown. If they have none, upload simple stand-ins in the
   flow (drawn or plain coloured, never downloaded from the web) and say in
   your report that the pictures are stand-ins. Setup steps are not snapped.
+  **Use wide pictures** (about 16:9) for anything shown in the editor. The
+  copies are 1280x720, and a tall or square photo fills the canvas, so its
+  caption, an overlay or the next block ends up below the bottom edge. When
+  the person's picture is tall, upload a widescreen crop of it (for example
+  `ffmpeg -i in.png -vf "crop=iw:iw*9/16" wide.png`) and say so in the report.
 - `openEditor` works for the post editor and the site editor
   (`/wp-admin/site-editor.php?canvas=edit`). It dismisses the welcome guides.
   To open a post or page that already exists, pass its edit path:
