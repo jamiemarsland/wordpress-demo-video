@@ -102,8 +102,15 @@ export async function steadyToolbar(page, hide = true) {
   await page.evaluate((hide) => {
     let s = document.getElementById("demo-steady-toolbar");
     if (!hide) { if (s) s.remove(); return; }
-    if (!s) { s = document.createElement("style"); s.id = "demo-steady-toolbar"; s.textContent = ".block-editor-block-list__block-popover,.block-editor-block-contextual-toolbar:not(.is-fixed){display:none!important}"; document.head.appendChild(s); }
+    if (!s) { s = document.createElement("style"); s.id = "demo-steady-toolbar"; s.textContent = ".block-editor-block-list__block-popover,.block-editor-block-contextual-toolbar:not(.is-fixed),.block-editor-rich-text__inline-format-toolbar{display:none!important}"; document.head.appendChild(s); }
   }, hide);
+  // The Bold / Italic / Link bar over a caption can be drawn inside the editor canvas, so hide it there too
+  const canvas = page.frame({ name: "editor-canvas" });
+  if (canvas) await canvas.evaluate((hide) => {
+    let s = document.getElementById("demo-steady-toolbar");
+    if (!hide) { if (s) s.remove(); return; }
+    if (!s) { s = document.createElement("style"); s.id = "demo-steady-toolbar"; s.textContent = ".block-editor-rich-text__inline-format-toolbar{display:none!important}"; document.head.appendChild(s); }
+  }, hide).catch(() => {});
 }
 
 // Close the inserter after picking a block, as a person would (WordPress 7.x leaves it open). Returns the
@@ -217,10 +224,12 @@ export async function siteEditor(page, WP, path = "/wp-admin/site-editor.php", {
 
 // Open the Site Editor's Styles panel. The Site Editor remembers a panel left open last time, and clicking
 // Styles then closes it, so this checks first. Returns the Styles item for a pointer place.
-export async function openStyles(page) {
+// openStyles(page, snap, { before: "menu" }) also snaps the menu first, with `styles` marked, for the click.
+export async function openStyles(page, snap, { before } = {}) {
   const item = page.locator(".edit-site-sidebar-navigation-item, [role=button], button").filter({ hasText: /^\s*Styles\s*$/ }).first();
   await item.waitFor({ timeout: 60000 });
   const open = async () => (await page.getByRole("button", { name: "Browse styles" }).count()) || (await page.getByRole("button", { name: /^Colors$/ }).count());
+  if (before && snap && !(await open())) { await away(page); await snap(before, { styles: item }, { hover: false }); }
   if (!(await open())) { await item.click(); await page.waitForTimeout(1800); }
   return item;
 }

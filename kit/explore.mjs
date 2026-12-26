@@ -64,10 +64,12 @@ function scan({ start, inCanvas }) {
     const v = el.ownerDocument.defaultView;
     if (r.bottom < 0 || r.right < 0 || r.top > v.innerHeight || r.left > v.innerWidth) return null;
     const cs = v.getComputedStyle(el);
-    if (cs.visibility === "hidden" || cs.opacity === "0" || el.closest("[aria-hidden=true], [inert]")) return null;
+    // A toggle switch or styled checkbox is a see-through input laid over its drawn track: list it when the track shows
+    const drawn = el.matches("input[type=checkbox], input[type=radio]") && el.parentElement && v.getComputedStyle(el.parentElement).opacity !== "0";
+    if (cs.visibility === "hidden" || (cs.opacity === "0" && !drawn) || el.closest("[aria-hidden=true], [inert]")) return null;
     const cx = Math.min(Math.max(r.left + r.width / 2, 0), v.innerWidth - 1), cy = Math.min(Math.max(r.top + r.height / 2, 0), v.innerHeight - 1);
     const top = el.ownerDocument.elementFromPoint(cx, cy);
-    const covered = !(top && (top === el || el.contains(top) || top.contains(el) || top.closest("label") === el.closest("label")));
+    const covered = !(top && (top === el || el.contains(top) || top.contains(el) || top.closest("label") === el.closest("label") || (drawn && el.parentElement.contains(top))));
     return { r, covered };
   };
   for (const old of document.querySelectorAll("[data-explore]")) old.removeAttribute("data-explore");
@@ -92,8 +94,9 @@ function scan({ start, inCanvas }) {
     if (el.getAttribute("aria-pressed") === "true") state.push("pressed");
     if (el.getAttribute("aria-expanded") === "true") state.push("open");
     if (el.getAttribute("aria-selected") === "true" || el.getAttribute("aria-current")) state.push("current");
-    if (el.checked || el.getAttribute("aria-checked") === "true") state.push("checked");
-    if (/^(INPUT|TEXTAREA)$/.test(el.tagName) && el.value) state.push('value "' + clip(el.value).slice(0, 30) + '"');
+    if ((el.checked || el.getAttribute("aria-checked") === "true") && !el.closest(".components-form-toggle")) state.push("checked");
+    if (el.matches("input[type=checkbox], input[type=radio]")) { if (el.closest(".components-form-toggle")) state.push(el.checked ? "a switch, on" : "a switch, off"); else if (!el.checked) state.push("not checked"); }
+    else if (/^(INPUT|TEXTAREA)$/.test(el.tagName) && el.value) state.push('value "' + clip(el.value).slice(0, 30) + '"');
     if (s.covered) state.push("covered by something on top");
     const blk = inCanvas ? el.closest("[data-type]") : null;
     el.setAttribute("data-explore", String(n));

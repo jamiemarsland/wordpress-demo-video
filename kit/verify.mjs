@@ -19,7 +19,9 @@ const port = srv.address().port;
 const b = await chromium.launch({ executablePath: findChrome() });
 const page = await (await b.newContext({ viewport: JSON.parse(readFileSync(path.join(dir, 'states.json'), 'utf8')).viewport || { width: 1280, height: 720 }, deviceScaleFactor: 2 })).newPage();
 const failed = [];
-page.on("requestfailed", (q) => failed.push(q.url()));
+// A frame inside a copy (an inserter's pattern preview) can point back at the copy itself, and the browser stops
+// that load on purpose: it is not a missing file
+page.on("requestfailed", (q) => { if (q.url().split("?")[0] !== page.url().split("?")[0]) failed.push(q.url()); });
 page.on("response", (s) => { if (s.status() >= 400) failed.push(s.status() + " " + s.url()); });
 for (const { name: s } of JSON.parse(readFileSync(path.join(dir, "states.json"))).states) {
   await page.goto(`http://127.0.0.1:${port}/${s}.html`, { waitUntil: "networkidle" });

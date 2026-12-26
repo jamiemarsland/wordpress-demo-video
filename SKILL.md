@@ -220,17 +220,19 @@ install software for them without asking.
   install to be shown:
 
   ```bash
-  echo '{ "steps": [ { "step": "installPlugin", "pluginData": { "resource": "wordpress.org/plugins", "slug": "gutenberg" } } ] }' > blueprint.json
+  echo '{ "login": true, "steps": [ { "step": "installPlugin", "pluginData": { "resource": "wordpress.org/plugins", "slug": "gutenberg" } } ] }' > blueprint.json
   npx @wp-playground/cli@latest server --port=9400 --login --blueprint=blueprint.json
   ```
 
-  That installs and activates the current release. Check its version on the
+  A blueprint must say `"login": true` itself: with one, the Playground CLI
+  ignores `--login`, and every screen is the login page. That installs and
+  activates the current release. Check its version on the
   Plugins screen before capturing, and say it in the report.
 - **Another language.** Start the test WordPress in that language and
   WordPress draws its own translated screens:
 
   ```bash
-  echo '{ "steps": [ { "step": "setSiteLanguage", "language": "es_ES" } ] }' > blueprint.json
+  echo '{ "login": true, "steps": [ { "step": "setSiteLanguage", "language": "es_ES" } ] }' > blueprint.json
   npx @wp-playground/cli@latest server --port=9400 --login --blueprint=blueprint.json
   ```
 
@@ -328,8 +330,9 @@ install software for them without asking.
   - `removePosts(page, ["Opening hours"])`: setup. Deletes what earlier runs
     published, for good. `{ type: "pages" }` for pages; `{ all: true, keep:
     [...] }` clears every post but those (and "Hello world!" with them).
-  - `openStyles(page)`: the Site Editor's Styles. It remembers a panel left
-    open last time, and clicking Styles would then close it.
+  - `openStyles(page, snap, { before: "menu" })`: the Site Editor's Styles. It
+    remembers a panel left open last time, and clicking Styles would then close
+    it. `before` snaps the menu first with the place `styles`, for the click.
   - `setPaletteColor(page, snap, "Accent 1", "#E5482D", as)`: Colors, Edit
     palette, the colour, its hex. Snaps every screen in order, with the place
     for each click: `<as>-colors`, `-palette`, `-swatches`, `-picker` (the old

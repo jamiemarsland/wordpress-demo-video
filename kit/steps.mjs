@@ -93,6 +93,11 @@ const sceneFile = path.join(dir, "compositions/editor.html");
 let tpl = fs.readFileSync(sceneFile, "utf8");
 const frames = ST.states.map((s) => `          <iframe class="rs-screen" id="rs-${s.name}" title="${s.name}" src="assets/captured/${flowName}/${s.name}.html" tabindex="-1"></iframe>`).join("\n");
 const fa = tpl.indexOf('          <iframe class="rs-screen"'), fb = tpl.lastIndexOf("</iframe>") + "</iframe>".length;
+// Each screen's frame is "rs-<name>", so a screen named like one of the scene's own parts (caption, pointer, window)
+// would take that part's place and the video would show a blank window. Stop before that happens.
+const own = new Set([...(tpl.slice(0, fa) + tpl.slice(fb)).matchAll(/id="rs-([\w-]+)"/g)].map((m) => m[1]));
+const clash = ST.states.map((s) => s.name).filter((n) => own.has(n));
+if (clash.length) { console.error("These screen names are taken by the scene's own parts: " + clash.join(", ") + ".\nRename them in flow.mjs (e.g. \"" + clash[0] + "-shot\"), capture again, and use the new names in steps.mjs."); process.exit(1); }
 tpl = tpl.slice(0, fa) + frames + tpl.slice(fb);
 tpl = tpl.replace(/window\.__captured\.[\w$]+|window\.__captured\["[^"]+"\]/g, `window.__captured["${flowName}"]`);
 tpl = tpl.replace(/(id="rs-view" class="clip" data-start="0" data-duration=")[\d.]+/, `$1${END}`);

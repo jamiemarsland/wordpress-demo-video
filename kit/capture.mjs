@@ -239,6 +239,15 @@ export async function run(flowFile, outArg) {
     // Leaving an editor with unsaved changes asks "Leave site?", and the next goto waits on it for ever. A demo
     // never needs that answer, so it is always yes. Other dialogs are dismissed as Playwright would, unless the
     // flow listens for them itself.
+    // A WordPress that isn't signed in sends every screen to the login page, and the flow then fails somewhere
+    // unrelated. Say why, once, as soon as it happens.
+    let toldLogin = false;
+    page.on("framenavigated", (f) => {
+      if (toldLogin || f !== page.mainFrame() || !/\/wp-login\.php/.test(f.url())) return;
+      toldLogin = true;
+      console.error("\nWordPress sent the flow to its login page: it isn't signed in. Start it with --login, or, with a blueprint,\n" +
+        'put "login": true in the blueprint itself (the CLI ignores --login when there is one), then start it again.\n');
+    });
     page.on("dialog", (d) => {
       if (d.type() === "beforeunload") return d.accept().catch(() => {});
       if (page.listenerCount("dialog") === 1) d.dismiss().catch(() => {});
