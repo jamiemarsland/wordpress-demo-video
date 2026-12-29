@@ -13,7 +13,9 @@
 //   { type: "Fresh from the oven", into: ".editor-post-title", on: "title", canvas: true }
 //        type text into an element of a screen (canvas: true when it is inside the writing area);
 //        start: "" to begin from an empty box (leave it out when the box holds a value: that stays until the
-//        first key); seconds: to set how long the typing takes
+//        first key); seconds: to set how long the typing takes; then: the screen to show once it is typed.
+//        Type on the screen as it was BEFORE the typing, and use then: for the one after it. A copy that already
+//        holds the text gives it away: a title shows in the top bar, a search shows its results.
 //   { zoom: "title", on: "title", scale: 1.4, seconds: 3 } the camera moves in on a place, and back out after
 //        `seconds`; the steps after it carry on meanwhile (hold: true waits for it). A zoom never starts until
 //        the one before has come back out
@@ -23,6 +25,9 @@
 // With at:, the pointer goes to the field first if it is not there already.
 // Text in the writing area (a heading, a paragraph) needs into: a selector and canvas: true.
 // steps.mjs can also export `card = { title, kicker, end }`: the words on the opening and closing cards.
+// "{seconds}" in the kicker is filled in with the video's real length, rounded up to the next 5: write
+// "WordPress in {seconds} seconds". A number written by hand that is more than 5 out stops the run before the render.
+// `export const limit = 40` stops it when the video is longer than that many seconds.
 // A place is a name given to snap() in the flow; add @fx,fy to aim inside it ("styles@0.8,0.5").
 // Times are worked out so no screen shows for under 0.6 s and the pointer never jumps.
 import fs from "node:fs";
@@ -36,8 +41,10 @@ const statesFile = path.join(dir, "assets/captured", flowName, "states.json");
 if (!fs.existsSync(statesFile)) { console.error("No copied screens yet. Run first: make.sh --capture " + dir); process.exit(1); }
 const ST = JSON.parse(fs.readFileSync(statesFile, "utf8"));
 const MK = Object.fromEntries(ST.states.map((s) => [s.name, s.marks]));
-const { steps, intro = 1.9, card = {} } = await import(pathToFileURL(path.join(dir, "steps.mjs")).href + "?t=" + Date.now());
+const { steps, intro = 1.9, card: words = {}, limit } = await import(pathToFileURL(path.join(dir, "steps.mjs")).href + "?t=" + Date.now());
+const card = { ...words };
 const problems = [], notes = [];
+const copied = (name) => { try { return fs.readFileSync(path.join(path.dirname(statesFile), name + ".html"), "utf8"); } catch (e) { return ""; } };
 
 let cur = intro + 0.4, screen = ST.states[0].name, shownAt = 0, pos = { x: 1010, y: 720 }, P0 = pos;
 const shows = [[0, screen]], moves = [], clicks = [], types = [], zooms = [], captions = [];
@@ -81,7 +88,12 @@ for (const s of steps) {
     const beam = m ? true : !!s.canvas && pos.y / 1.5 > 96 && pos.x / 1.5 < view.width - 280;
     types.push({ beam, s: on, sel: s.into, at: atp && [atp.k, atp.fx, atp.fy], text: s.type, a: +cur.toFixed(2), b: +(cur + secs).toFixed(2), canvas: !!s.canvas, start: s.start, seed: types.length * 7 + 3 });
     if (!s.into && !s.at) problems.push(`typing "${s.type}" needs into: a selector, or at: a place`);
-    cur += secs + 0.4;
+    if (/editor-post-title/.test(s.into || "") && copied(on).includes(s.type.replace(/&/g, "&amp;")))
+      notes.push(`typing "${s.type}": the screen "${on}" already has this title, so its top bar and sidebar show it before it is typed. Type on the screen from before the typing, with then: "${on}"`);
+    if (s.at && s.start === "" && copied(on).includes(`value="${s.type}"`))
+      notes.push(`typing "${s.type}": the screen "${on}" was copied with this already typed, so anything it changed (search results) shows too early. Type on the screen from before the typing, with then: "${on}"`);
+    if (s.then) cur = show(s.then, cur + secs + 0.15) + 0.35;
+    else cur += secs + 0.4;
   } else if (s.zoom) {
     const on = s.on || screen; const p = place(on, s.zoom);
     // A zoom starts once the last one has come back out and settled, so two in a row never bounce
@@ -98,6 +110,14 @@ const OUTRO = +(Math.max(cur, ...zooms.map((z) => z[3])) + 1.2).toFixed(2), END 
 if (captions.length) captions[captions.length - 1][2] = OUTRO - 0.2;
 if (problems.length) { console.error("Fix these in steps.mjs (or the flow's snap places):\n  " + [...new Set(problems)].join("\n  ")); process.exit(1); }
 if (notes.length) console.log("Worth a look in steps.mjs:\n  " + [...new Set(notes)].join("\n  "));
+
+// The length, before anything is rendered: over the limit, or not what the opening card says
+const tooLong = [];
+if (limit && END > limit) tooLong.push(`The video would be ${END} s, over the ${limit} s limit in steps.mjs. Cut a step or shorten the waits, zooms and typing (seconds:).`);
+if (card.kicker) card.kicker = String(card.kicker).replace(/\{seconds\}/g, String(Math.ceil(END / 5) * 5));
+const said = (String(card.kicker || "").match(/\bin (\d+) ?(?:seconds|secs|s)\b/i) || [])[1];
+if (said && Math.abs(END - said) > 5) tooLong.push(`The opening card says "${card.kicker}" but the video would be ${END} s. Write "{seconds}" in place of the number and it is filled in.`);
+if (tooLong.length) { console.error(tooLong.join("\n") + "\nNothing was rendered. The screens are fine: change steps.mjs, then run make.sh --scene."); process.exit(1); }
 
 // The scene: the screens it loads, and the story between the template's markers
 const sceneFile = path.join(dir, "compositions/editor.html");

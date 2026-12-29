@@ -372,6 +372,8 @@ export async function run(flowFile, outArg) {
     await writeFile(path.join(outDir, name + ".html"), html);
     if (!app && html.includes(new URL(WP).host)) console.warn("  the test site's address (" + new URL(WP).host + ") is still in", name + ": add a rule for it to `replace` in flow.mjs");
     await page.screenshot({ path: path.join(outDir, name + ".png") });
+    const again = states.findIndex((s) => s.name === name);
+    if (again >= 0) { states.splice(again, 1); console.warn(`  "${name}" was snapped twice: the second copy replaced the first. Give one of them another name.`); }
     states.push({ name, marks: places });
     console.log("  saved", name, Math.round(html.length / 1024) + " KB");
   }

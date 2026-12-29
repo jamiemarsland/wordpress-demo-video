@@ -39,11 +39,13 @@ install software for them without asking.
    running while you work:
 
    ```bash
-   npx @wp-playground/cli@latest server --port=9400 --login
+   <this skill>/kit/start.sh 9400
    ```
 
-   It is a throwaway WordPress on this machine. **Go straight on: `make.sh`
-   waits until it is up and signed in.** Don't write your own check: a plain
+   It is a throwaway WordPress on this machine (WordPress Playground). If the
+   newest Playground will not install, `start.sh` tries again by itself, then
+   uses the release before. **Go straight on: `make.sh` waits until it is up
+   and signed in**, and says why if it gave up. Don't write your own check: a plain
    `curl` never gets past the login redirect. On another port, pass the same
    port to `make.sh` as `PORT=<port>` (or the whole address as `WP_URL`). When the demo is done, stop
    it: only the one you started, by its task or process id. To copy from another site
@@ -92,7 +94,8 @@ install software for them without asking.
    bar, the sidebar, the block toolbar, the editor canvas), each with its exact
    name, its state and a Playwright locator checked to find exactly that one,
    plus the blocks in the canvas as a tree. `explore-<snap>.png` is the screen
-   with the same numbers drawn on. Copy the locators from it. Inside a flow,
+   with the same numbers drawn on. Only a line about each screen is printed:
+   read or search the .txt files you need. Copy the locators from them. Inside a flow,
    `await explore("label")` does the same at any point. **When a flow fails,
    the capture explores the screen it stopped on by itself**
    (`explore/explore-failed.txt`): read it before changing anything, as it
@@ -113,8 +116,8 @@ install software for them without asking.
    export const steps = [
      { screen: "empty" },
      { caption: "Give your post a title" },
-     { click: "title@0.16,0.55", then: "title" },          // a place from snap(); @ aims inside it
-     { type: "Notes from a week in Lisbon", into: ".editor-post-title", canvas: true },
+     { click: "title@0.16,0.55" },                         // a place from snap(); @ aims inside it
+     { type: "Notes from a week in Lisbon", into: ".editor-post-title", canvas: true, then: "title" },
      { caption: "Write" },
      { screen: "paragraph-empty" },
      { type: "We landed with no plan beyond good coffee.", into: "p.wp-block-paragraph", canvas: true, on: "paragraph" },
@@ -124,6 +127,11 @@ install software for them without asking.
      { wait: 1.5 },
    ];
    ```
+
+   **Type on the screen from before the typing, and use `then:` for the one
+   after it.** A copy that already holds the text gives it away: a title shows
+   in the top bar and sidebar, a search shows its results. An empty title
+   keeps its "Add title" until the first key.
 
    A zoom carries on while the next steps play, and comes back out after
    `seconds`; `hold: true` waits for it. A zoom never starts until the one
@@ -138,7 +146,12 @@ install software for them without asking.
 
    `steps.mjs` can also set the cards' words:
    `export const card = { title: "…", kicker: "…", end: "Your turn." };`
-   (apostrophes are fine). A typed step into a form field (a box in a panel
+   (apostrophes are fine). Write the length as `"WordPress in {seconds}
+   seconds"`: it is filled in with the real one, rounded up to the next 5. A
+   number written by hand that is more than 5 out stops the run before the
+   render. When the person gives a maximum length, add
+   `export const limit = 40;` and a longer video stops there too. To see the
+   length early, run `kit/steps.mjs` (below) after a capture. A typed step into a form field (a box in a panel
    or picker) can name it by a place, `{ type: "24", at: "radius" }`, instead
    of a selector: ids such as `#inspector-input-control-2` change between
    copies. Text in the writing area (a heading, a paragraph) needs `into:` a
@@ -146,13 +159,13 @@ install software for them without asking.
 
    Other steps: `{ point: "place", on }` glides without clicking, and a typed
    step takes `seconds` to set its pace and `start: ""` to begin from an empty
-   box. Use `start: ""` only for a box that was empty before the typing (a
-   search, copied with the search already in it). A box that held a value (a
+   box. Use `start: ""` only when the copy already holds the typed text and
+   nothing else on that screen gives it away. A box that held a value (a
    colour's hex, a radius) keeps it until the first key, so leave `start` out.
 
    With `at:`, the pointer goes to the field before the typing. With `into:`
    it stays where it was, so mark the field in `snap()` and use `at:` for any
-   form field: `{ type: "image", at: "search", start: "" }`.
+   form field: `{ type: "image", at: "search", then: "inserter" }`.
 
    Every place a step clicks must be given to `snap()` on that screen; the
    tool stops and names any that are missing. `canvas: true` is for text
@@ -188,9 +201,9 @@ install software for them without asking.
   step fails, the product does not work that way, and the demo must not
   pretend it does. A failing flow is information; report it.
 - **One snap per visible state.** Typing does not need a snap per letter. Snap
-  the screen once with the text in place; the scene types it letter by letter
-  into that copy. That screen needs its own snap, taken with the full text
-  typed: the template's `title` screen is the example. Snap again whenever the interface itself changes: a panel
+  the screen before the typing and again with the full text in place; the
+  scene types letter by letter into the first and then shows the second: the
+  template's `empty` and `title` screens are the example. Snap again whenever the interface itself changes: a panel
   opens, a block is inserted, a notice appears.
 - **Mark where the pointer goes.** Pass Playwright locators to `snap` for
   every button or field the pointer will visit. The scene reads their
@@ -243,7 +256,7 @@ install software for them without asking.
 
   ```bash
   echo '{ "login": true, "steps": [ { "step": "installPlugin", "pluginData": { "resource": "wordpress.org/plugins", "slug": "gutenberg" } } ] }' > blueprint.json
-  npx @wp-playground/cli@latest server --port=9400 --login --blueprint=blueprint.json
+  <this skill>/kit/start.sh 9400 --blueprint=blueprint.json
   ```
 
   A blueprint must say `"login": true` itself: with one, the Playground CLI
@@ -255,7 +268,7 @@ install software for them without asking.
 
   ```bash
   echo '{ "login": true, "steps": [ { "step": "setSiteLanguage", "language": "es_ES" } ] }' > blueprint.json
-  npx @wp-playground/cli@latest server --port=9400 --login --blueprint=blueprint.json
+  <this skill>/kit/start.sh 9400 --blueprint=blueprint.json
   ```
 
   Then translate the words the demo itself adds: what is typed, the captions,
@@ -335,13 +348,21 @@ install software for them without asking.
     panel's first box is the width, not the radius.
   - `inserterShot(page, snap, name, "image", "Image")`: the inserter opened and
     searched, with the block about to be picked. Returns the item to click.
-    Use it so a block is seen being added, not appearing from nowhere. Then
-    `closeInserter(page)`: WordPress leaves the inserter open (it also puts the
-    keyboard back in the new block, so typing straight after it works). In the scene,
-    type the search with `{ type: "image", at: "search", start: "" }`.
+    Use it so a block is seen being added, not appearing from nowhere. Snaps
+    `<name>-open` (nothing searched yet) and `<name>` (the results): in the
+    scene, `{ click: "plus", then: "<name>-open" }`, `{ type: "image", at:
+    "search", then: "<name>" }`, `{ click: "item", then: ... }`. After clicking
+    the item, `closeInserter(page, snap, "added")` snaps the new block with the
+    inserter still open (place `close`) and closes it: WordPress leaves the inserter open (it also puts the
+    keyboard back in the new block, so typing straight after it works).
   - `pickColor(page, snap, "Background", "Accent 1", as)`: a block colour. In
     7.x the text colour is in the Typography panel and the background in
     Background.
+  - `tickCategory(page, snap, "Recipes", as)`: the Post tab, scrolled down to
+    Categories (it starts below the bottom edge), opened, and the category
+    ticked. Snaps `<as>-before` (place `postTab`), `-tab`, `-panel` (`panel`),
+    `-open` (`box`) and `<as>` (`box`, `publish`). `removeCategories(page,
+    ["Recipes"])` is the setup that clears an earlier run's.
   - `frontPage(page, snap, url, as, places, y)`: the site as a visitor sees it,
     every picture loaded and the admin toolbar hidden (`{ toolbar: true }` as
     the last argument keeps it).
@@ -368,7 +389,7 @@ install software for them without asking.
     palette, the colour, its hex. Snaps every screen in order, with the place
     for each click: `<as>-colors`, `-palette`, `-swatches`, `-picker` (the old
     colour still showing: type the hex there with `{ type: "E5482D", at: "hex"
-    }`, without `start`) and `-picked`.
+    }`, without `start`) and `-picked` (click `swatch` there to close the picker).
   - `saveSiteEditor(page, snap, as)`: the Site Editor saves in two steps; the
     "Are you ready to save?" panel is drawn only while it has focus, so it is
     snapped with focus kept. Snaps `<as>-before` (place `save`), `-review`

@@ -445,13 +445,17 @@
         if (node.hasAttribute && node.hasAttribute("data-empty")) node.setAttribute("data-empty", text ? "false" : "true");
         if (!node.__t) {
           const doc = node.ownerDocument;
+          // An empty title or block shows its placeholder ("Add title") until the first key, as WordPress does
+          node.__ph = node.querySelector("[data-rich-text-placeholder]");
           node.textContent = "";
           node.__t = doc.createTextNode("");
           node.__c = doc.createElement("span");
           node.__c.style.cssText = "display:inline-block;width:0;height:1.05em;vertical-align:text-bottom;border-left:1.5px solid currentColor;margin-right:-1.5px;";
           node.appendChild(node.__t);
           node.appendChild(node.__c);
+          if (node.__ph) node.appendChild(node.__ph);
         }
+        if (node.__ph) node.__ph.style.display = text ? "none" : "";
         if (node.__t.data !== text) node.__t.data = text;
         node.__c.style.visibility = caretOn ? "visible" : "hidden";
       };

@@ -12,8 +12,9 @@ export const copy = {
 };
 
 export const replace = [
-  [/https?:\/\/127\.0\.0\.1:\d+\/(?:\?p=\d+(?:&amp;[\w=;&-]*)?|\d{4}\/\d\d\/\d\d\/[\w-]+\/?)/g, "https://atlasandink.blog/a-week-in-lisbon/"],
+  [/https?:\/\/127\.0\.0\.1:\d+\/(?:\?(?:p|page_id)=\d+(?:&amp;[\w=;&-]*)?|\d{4}\/\d\d\/\d\d\/[\w-]+\/?)/g, "https://atlasandink.blog/a-week-in-lisbon/"],
   [/https?:\/\/127\.0\.0\.1:\d+/g, "https://atlasandink.blog"],
+  [/https?%3A%2F%2F127\.0\.0\.1%3A\d+/gi, "https%3A%2F%2Fatlasandink.blog"], // the same address inside a link (log out)
   [/127\.0\.0\.1:\d+/g, "atlasandink.blog"],
 ];
 

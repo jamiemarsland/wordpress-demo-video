@@ -27,8 +27,19 @@ elif grep -q '^export const app' "$PROJECT/flow.mjs"; then
 else
   # Wait until WordPress is really up and signed in (it answers before it has finished starting)
   ready() { curl -s -L -m 20 -c /dev/null -b /dev/null "$WP/wp-admin/post-new.php" 2>/dev/null | grep -q 'block-editor'; }
-  for i in $(seq 1 20); do ready && break; sleep 3; done
-  ready || { echo "No signed-in WordPress at $WP. Start one first:"; echo "  npx @wp-playground/cli@latest server --port=9400 --login"; exit 1; }
+  # start.sh writes how it is getting on here. While it is still trying, wait for it (up to 5 minutes: a first
+  # download is slow, and it may be on its second try); if it gave up, stop at once and say why.
+  WPPORT="$(echo "$WP" | sed -nE 's#^https?://[^/:]+:([0-9]+).*#\1#p')"; NOTE="${TMPDIR:-/tmp}/wp-demo-${WPPORT:-none}.status"
+  starting() { [ -f "$NOTE" ] && [ "$(cut -d' ' -f1 "$NOTE")" = starting ] && kill -0 "$(cut -d' ' -f2 "$NOTE")" 2>/dev/null; }
+  gave_up() { [ -n "$(find "$NOTE" -mmin -10 2>/dev/null)" ] && [ "$(head -1 "$NOTE")" = failed ]; }
+  UP=""
+  for i in $(seq 1 100); do
+    ready && { UP=1; break; }
+    gave_up && { echo "WordPress did not start:"; sed 1d "$NOTE"; exit 1; }
+    [ "$i" -ge 20 ] && ! starting && break
+    sleep 3
+  done
+  [ -n "$UP" ] || { echo "No signed-in WordPress at $WP. Start one first, in the background:"; echo "  \"$KIT/start.sh\" ${WPPORT:-9400}"; exit 1; }
 fi
 [ -d "$KIT/node_modules/playwright-core" ] || (cd "$KIT" && npm install --silent)
 
@@ -144,5 +155,5 @@ else
 fi
 rm -f "$RENDER_LOG"
 # Flashes, blinks, judder and loudness, the way a viewer would notice them
-node "$KIT/audit.mjs" "$VIDEO" || true
+if [ -f .camera-moves.json ]; then node "$KIT/audit.mjs" "$VIDEO" --camera "$PROJECT/.camera-moves.json" || true; else node "$KIT/audit.mjs" "$VIDEO" || true; fi
 echo "Video: $PROJECT/$VIDEO"

@@ -1,6 +1,6 @@
 // Small, tested pieces for flows in the block editor (WordPress 7.x). Import what a flow needs:
 //   import { away, uploadMedia, pickFromLibrary, sidebarTab, openPanel, fillField, steadyToolbar,
-//            inserterShot, pickColor, frontPage, ensurePost, removePosts } from "<this skill>/kit/helpers.mjs";
+//            inserterShot, pickColor, tickCategory, removeCategories, frontPage, ensurePost, removePosts } from "<this skill>/kit/helpers.mjs";
 // Each one does a real step the way a person would. None of them fakes a screen.
 import fs from "node:fs";
 import path from "node:path";
@@ -55,7 +55,8 @@ export async function pickFromLibrary(page, snap, title, as = "media") {
   const select = modal.locator(".media-button-select").first();
   await away(page); await snap(as + "-library", { thumb, select, tab }, { hover: false });
   await thumb.click(); await page.waitForTimeout(700);
-  await away(page); await snap(as + "-picked", { thumb, select }, { hover: false });
+  // The keyboard is on the picture now, and WordPress draws a ring round it: keep that look (the mouse is away)
+  await away(page); await snap(as + "-picked", { thumb, select });
   await select.click(); await page.waitForTimeout(1800);
 }
 
@@ -127,9 +128,11 @@ export async function steadyToolbar(page, hide = true) {
 }
 
 // Close the inserter after picking a block, as a person would (WordPress 7.x leaves it open). Returns the
-// close button, for a pointer place: snap before calling this if the video shows the click.
-export async function closeInserter(page) {
+// close button, for a pointer place. closeInserter(page, snap, "quote-added") also snaps the screen before the
+// click, with `close` marked: the new block in place and the inserter still open.
+export async function closeInserter(page, snap, before) {
   const plus = page.locator(".editor-document-tools__inserter-toggle").first();
+  if (snap && before) { await away(page); await snap(before, { close: plus }, { hover: false }); }
   if (await page.locator(".block-editor-inserter__menu").count()) { await plus.click(); await page.waitForTimeout(500); }
   // Closing it leaves the keyboard on the + button, so typing would go nowhere. Put it back in the new block's text.
   const f = page.frame({ name: "editor-canvas" });
@@ -143,19 +146,30 @@ export async function closeInserter(page) {
   return plus;
 }
 
-// The block inserter, searched, with the block about to be picked: one snap for "press the plus, pick X".
-// Leaves the inserter open: click `item`, then closeInserter(page). Places: plus, search, item. In the scene,
-// type the search with { type: "image", at: "search", start: "" } so the box starts empty.
+// Wait until nothing in `scope` is loading: no spinner for 0.75 s in a row. Spinners come and go (the inserter
+// shows one for patterns, then another while it searches), so one look is not enough, and a copy freezes it.
+async function settled(page, scope, most = 15000) {
+  const spinner = page.locator(scope + " .components-spinner:visible");
+  for (let calm = 0, t = 0; calm < 3 && t < most; t += 250) { await page.waitForTimeout(250); calm = (await spinner.count()) ? 0 : calm + 1; }
+}
+
+// The block inserter, opened and then searched, with the block about to be picked. Two snaps:
+//   <name>-open   just opened, nothing searched yet (plus, search): type the search on this one
+//   <name>        the results (plus, search, item)
+// Leaves the inserter open: click `item`, then closeInserter(page). In the scene:
+//   { click: "plus", then: "<name>-open" }, { type: "image", at: "search", then: "<name>" }, { click: "item", then: ... }
 // { before: "name" } also snaps the screen before the inserter opens, with `plus` marked, for the click on it.
 export async function inserterShot(page, snap, name, query, label = query, { before } = {}) {
   const plus = page.locator(".editor-document-tools__inserter-toggle").first();
   if (before) { await away(page); await snap(before, { plus }, { hover: false }); }
   if (!(await page.locator(".block-editor-inserter__menu").count())) { await plus.click(); await page.waitForTimeout(1000); }
   const search = page.locator(".block-editor-inserter__search input").first();
+  await search.fill("");
+  await page.locator(".block-editor-inserter__menu .block-editor-block-types-list__item").first().waitFor({ timeout: 20000 });
+  await settled(page, ".block-editor-inserter__menu");
+  await away(page); await snap(name + "-open", { plus, search }, { hover: false });
   await search.fill(query); await page.waitForTimeout(1200);
-  // the block list finishes loading after the search (a spinner shows at its foot until then)
-  await page.locator(".block-editor-inserter__menu .components-spinner").first().waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
-  await page.waitForTimeout(300);
+  await settled(page, ".block-editor-inserter__menu");
   const item = page.locator(".block-editor-inserter__menu .block-editor-block-types-list__item").filter({ hasText: new RegExp("^\\s*" + label + "\\s*$", "i") }).first();
   await away(page); await snap(name, { plus, search, item }, { hover: false });
   return item;
@@ -173,6 +187,38 @@ export async function pickColor(page, snap, which, swatch, as, { before } = {}) 
   const sw = page.locator(`.components-popover [aria-label="${swatch}"]`).first();
   await away(page); await snap(as, { item, swatch: sw }, { hover: false });
   await sw.click(); await page.waitForTimeout(500); await page.keyboard.press("Escape");
+}
+
+// Put the post in a category, from the Post tab of the sidebar. Categories sits below the bottom edge there, so a
+// person scrolls down to it. Snaps, in order (places in brackets):
+//   <as>-before  the block's sidebar, before the Post tab is clicked (postTab). Left out when the Post tab is already open
+//   <as>-tab     the Post tab, at its top (sidebar)
+//   <as>-panel   scrolled down to Categories, still closed (panel)
+//   <as>-open    the list of categories (box)
+//   <as>         ticked (box, publish)
+// The category must exist: make it on screen first, or as setup.
+export async function tickCategory(page, snap, category, as = "category") {
+  const sidebar = page.locator(".editor-sidebar, .interface-complementary-area").first();
+  const postTab = sidebar.locator('[role="tab"][data-tab-id="edit-post/document"]').or(sidebar.getByRole("tab", { name: /^(Post|Page)$/ })).first();
+  if ((await postTab.getAttribute("aria-selected")) !== "true") {
+    await away(page); await snap(as + "-before", { postTab }, { hover: false });
+    await postTab.click(); await page.waitForTimeout(600);
+  }
+  await away(page); await snap(as + "-tab", { sidebar }, { hover: false });
+  const panel = sidebar.locator(".components-panel__body-toggle").filter({ hasText: /^\s*Categories\s*$/ }).first();
+  // Scrolled as far as it goes, so the list has room to open
+  const down = () => panel.evaluate((el) => { let p = el.parentElement; while (p && !(p.scrollHeight > p.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement; if (p) p.scrollTop = p.scrollHeight; });
+  await down(); await page.waitForTimeout(400);
+  const box = sidebar.getByRole("checkbox", { name: category, exact: true }).first();
+  if ((await panel.getAttribute("aria-expanded")) !== "true") {
+    await away(page); await snap(as + "-panel", { panel }, { hover: false });
+    await panel.click();
+  }
+  await box.waitFor({ timeout: 20000 }).catch(() => { throw new Error(`tickCategory: no category called "${category}" in the sidebar. Make it first.`); });
+  await page.waitForTimeout(500); await box.scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+  await away(page); await snap(as + "-open", { box }, { hover: false });
+  await box.check(); await page.waitForTimeout(500);
+  await away(page); await snap(as, { box, publish: page.locator(".editor-header__settings .editor-post-publish-button__button") }, { hover: false });
 }
 
 // The site as a visitor sees it, every picture loaded, scrolled to `y` (or -1 for the bottom). Snaps `as`.
@@ -278,7 +324,8 @@ export async function setPaletteColor(page, snap, name, hex, as = "palette") {
   await page.keyboard.press(process.platform === "darwin" ? "Meta+A" : "Control+A");
   await page.keyboard.type(hex.replace(/^#/, ""), { delay: 30 }); await page.keyboard.press("Tab"); await page.waitForTimeout(700);
   await away(page); await snap(as + "-picked", { swatch: sw, hex: hexBox }, { hover: false });
-  await sw.click({ force: true }); await page.waitForTimeout(600); // a second click closes the picker
+  // A second click closes the picker: show it in the scene ({ click: "swatch", on: "<as>-picked", then: ... })
+  await sw.click({ force: true }); await page.waitForTimeout(600);
 }
 
 // The Site Editor saves in two steps: Save, then a panel ("Are you ready to save?") with its own Save.
@@ -367,4 +414,15 @@ export async function removePosts(page, titles = [], { type = "posts", all = fal
     for (const p of gone) await wp.apiFetch({ path: `/wp/v2/${type}/${p.id}?force=true`, method: "DELETE" });
     return gone.length;
   }, { titles, type, all, keep });
+}
+
+// Delete categories an earlier run made (setup, not snapped), by their exact names: removeCategories(page, ["Recipes"]).
+// Their posts stay, moved to the site's default category. Returns how many went.
+export async function removeCategories(page, names = []) {
+  await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 90000 });
+  return page.evaluate(async (names) => {
+    const gone = (await wp.apiFetch({ path: "/wp/v2/categories?per_page=100&context=edit" })).filter((c) => names.includes(c.name));
+    for (const c of gone) await wp.apiFetch({ path: `/wp/v2/categories/${c.id}?force=true`, method: "DELETE" });
+    return gone.length;
+  }, names);
 }

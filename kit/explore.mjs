@@ -3,10 +3,10 @@
 //   import { explore } from "./.kit/explore.mjs";
 //   await explore(page, "after-add-page");          // in a flow, anywhere
 //
-// Prints every button, link, field, tab and menu item that can be seen right now, grouped by where it sits
+// Lists every button, link, field, tab and menu item that can be seen right now, grouped by where it sits
 // (a window that is open on top, the top bar, the sidebar, the editor canvas...), each with its exact name and
 // a Playwright locator that was checked to find exactly that one thing. Blocks in the editor canvas are listed
-// as a tree. Saves the same list as explore-<label>.txt and a screenshot with the numbers drawn on it as
+// as a tree. Saves the list as explore-<label>.txt and a screenshot with the numbers drawn on it as
 // explore-<label>.png, in the folder given (default: the current one).
 //
 // The capture runs it by itself when a flow fails, and for every snap with EXPLORE=1 (make.sh --explore),
@@ -133,7 +133,7 @@ function scan({ start, inCanvas }) {
 
 const q = (s) => JSON.stringify(s);
 
-export async function explore(page, label = "screen", { dir = ".", print = true } = {}) {
+export async function explore(page, label = "screen", { dir = ".", print = false } = {}) {
   const out = [];
   const main = await page.evaluate(scan, { start: 1, inCanvas: false });
   const frameEl = page.locator('iframe[name="editor-canvas"]');
@@ -230,6 +230,8 @@ export async function explore(page, label = "screen", { dir = ".", print = true 
   out.push("", `Screenshot with these numbers: ${base}.png`);
   const text = out.join("\n");
   fs.writeFileSync(base + ".txt", text + "\n");
+  // The whole list is long (up to 100 KB over a flow), so only a line about each screen is printed. print: true prints it all
   if (print) console.log("\n── explore: " + label + " ──\n" + text + "\n");
+  else console.log(`  explored "${label}": ${all.length} things${windows.length ? ", " + windows.join(", ") + " on top" : ""} → ${base}.txt`);
   return { text, items: all, blocks: canvas ? canvas.blocks : [], file: base };
 }
