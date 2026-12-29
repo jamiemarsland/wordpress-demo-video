@@ -1,6 +1,6 @@
 // Small, tested pieces for flows in the block editor (WordPress 7.x). Import what a flow needs:
-//   import { away, uploadMedia, pickFromLibrary, sidebarTab, openPanel, fillField, steadyToolbar,
-//            inserterShot, pickColor, tickCategory, removeCategories, frontPage, ensurePost, removePosts } from "<this skill>/kit/helpers.mjs";
+//   import { away, uploadMedia, pickFromLibrary, inserterShot, closeInserter } from "<this skill>/kit/helpers.mjs";
+// SKILL.md has a table of every helper, the screens it snaps and their places: read that, not this file.
 // Each one does a real step the way a person would. None of them fakes a screen.
 import fs from "node:fs";
 import path from "node:path";
@@ -12,11 +12,19 @@ export async function away(page) {
   await page.mouse.move(v.width - 4, v.height - 4);
 }
 
+// The setup helpers talk to WordPress through wp.apiFetch, which only its editors load for certain (a new post, the Site
+// Editor). A list screen (Posts, Categories, Themes) and the front of the site don't have it.
+async function api(page) {
+  await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 30000 }).catch(() => {
+    throw new Error("This setup helper needs an editor screen, and the flow is on " + page.url() + '. Call openEditor("/wp-admin/post-new.php") first, then the setup.');
+  });
+}
+
 // Put a picture from disk into the Media Library, once (safe to run twice). Setup: not snapped.
 // Returns { id, url }. `title` is how the library and pickFromLibrary find it. When the file on disk is not the one in
 // the library under that title (a new crop, say), the old one is deleted and this one takes its place.
 export async function uploadMedia(page, file, { title = path.parse(file).name, alt = "" } = {}) {
-  await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 90000 });
+  await api(page);
   const b64 = fs.readFileSync(file).toString("base64");
   const have = await page.evaluate(async ([t, b64]) => {
     const m = (await wp.apiFetch({ path: "/wp/v2/media?context=edit&per_page=100&search=" + encodeURIComponent(t) })).find((x) => x.title.raw === t);
@@ -48,7 +56,9 @@ export async function pickFromLibrary(page, snap, title, as = "media") {
   await modal.first().waitFor({ timeout: 20000 });
   await page.waitForTimeout(1200);
   const tab = modal.locator(".media-menu-item, .media-router button").filter({ hasText: "Media Library" }).first();
-  if ((await tab.count()) && !(await modal.locator("li.attachment").count())) { await away(page); await snap(as + "-upload", { tab }, { hover: false }); await tab.click(); }
+  // It may be on the library already and still loading the pictures: only the Upload tab needs the click
+  const onLibrary = (await tab.count()) && (await tab.evaluate((n) => n.classList.contains("active") || n.getAttribute("aria-selected") === "true"));
+  if (!onLibrary && (await tab.count()) && !(await modal.locator("li.attachment").count())) { await away(page); await snap(as + "-upload", { tab }, { hover: false }); await tab.click(); }
   const thumb = modal.locator(`li.attachment[aria-label="${title}" i]`).first();
   await thumb.waitFor({ timeout: 30000 });
   await page.waitForTimeout(1200);
@@ -62,14 +72,17 @@ export async function pickFromLibrary(page, snap, title, as = "media") {
 
 // The block sidebar. Its tabs are icons, found by their label (in 7.x: "Settings" and "Styles"; some blocks have
 // "Content" too). Opens the sidebar on the selected block first. Returns the tab, for a pointer place.
-export async function sidebarTab(page, name) {
+// sidebarTab(page, "Styles", snap, { before: "styles-tab" }) also snaps the screen before the click, with `tab` marked.
+export async function sidebarTab(page, name, snap, { before } = {}) {
   await page.evaluate(() => { try { wp.data.dispatch("core/edit-post").openGeneralSidebar("edit-post/block"); } catch (e) {} });
   await page.waitForTimeout(400);
   // The tab itself (its icon), not the whole tab bar, so the pointer lands on it
   const scope = page.locator(".editor-sidebar, .interface-complementary-area");
   let tab = scope.locator(`[role="tab"][aria-label="${name}"]`).first();
   if (!(await tab.count())) tab = scope.getByRole("tab", { name, exact: true }).first();
-  if (await tab.count()) { await tab.click(); await page.waitForTimeout(500); return tab; }
+  const has = await tab.count();
+  if (snap && before) { await away(page); await snap(before, has ? { tab } : {}, { hover: false }); }
+  if (has) { await tab.click(); await page.waitForTimeout(500); return tab; }
   // Some blocks have no tabs at all (a Group in 7.2): their colour and other panels are shown directly
   console.warn(`  sidebarTab: this block's sidebar has no "${name}" tab; its panels are shown without one`);
   return null;
@@ -146,11 +159,32 @@ export async function closeInserter(page, snap, before) {
   return plus;
 }
 
-// Wait until nothing in `scope` is loading: no spinner for 0.75 s in a row. Spinners come and go (the inserter
-// shows one for patterns, then another while it searches), so one look is not enough, and a copy freezes it.
+// Wait until nothing in `scope` is loading: no spinner, and the same list, pattern previews and pictures, for 1 s in a
+// row. Spinners come and go (the inserter shows one for patterns, then another while it searches) and the previews
+// under the results are drawn one by one after that, so one look is not enough, and a copy freezes it.
 async function settled(page, scope, most = 15000) {
-  const spinner = page.locator(scope + " .components-spinner:visible");
-  for (let calm = 0, t = 0; calm < 3 && t < most; t += 250) { await page.waitForTimeout(250); calm = (await spinner.count()) ? 0 : calm + 1; }
+  const look = () => page.evaluate((scope) => {
+    const root = document.querySelector(scope);
+    if (!root) return "gone";
+    if ([...root.querySelectorAll(".components-spinner")].some((n) => n.getClientRects().length)) return null;
+    const size = (n) => { const r = n.getBoundingClientRect(); return [r.top, r.width, r.height].map(Math.round).join(","); };
+    let busy = false;
+    // Only what can be seen: a search for "image" draws forty patterns, most of them far below the bottom edge
+    const inView = (n) => { const r = n.getBoundingClientRect(); return r.height && r.bottom > 0 && r.top < innerHeight; };
+    const frames = [...root.querySelectorAll("iframe")].filter(inView).map((f) => {
+      let d = null; try { d = f.contentDocument; } catch (e) {}
+      if (!d || !d.body) return size(f);
+      if (d.readyState !== "complete" || [...d.images].some((i) => !i.complete)) busy = true;
+      return size(f) + ":" + d.body.querySelectorAll("*").length + ":" + d.body.scrollHeight;
+    });
+    if ([...root.querySelectorAll("img")].some((i) => inView(i) && !i.complete)) busy = true;
+    return busy ? null : [root.querySelectorAll("*").length, ...frames].join("|");
+  }, scope);
+  for (let calm = 0, t = 0, was; calm < 4 && t < most; t += 250) {
+    await page.waitForTimeout(250);
+    const now = await look();
+    calm = now !== null && now === was ? calm + 1 : 0; was = now;
+  }
 }
 
 // The block inserter, opened and then searched, with the block about to be picked. Two snaps:
@@ -167,18 +201,20 @@ export async function inserterShot(page, snap, name, query, label = query, { bef
   await search.fill("");
   await page.locator(".block-editor-inserter__menu .block-editor-block-types-list__item").first().waitFor({ timeout: 20000 });
   await settled(page, ".block-editor-inserter__menu");
-  await away(page); await snap(name + "-open", { plus, search }, { hover: false });
+  // The keyboard is in the search box, and WordPress rings it: keep that look (the mouse is away)
+  await away(page); await snap(name + "-open", { plus, search });
   await search.fill(query); await page.waitForTimeout(1200);
   await settled(page, ".block-editor-inserter__menu");
   const item = page.locator(".block-editor-inserter__menu .block-editor-block-types-list__item").filter({ hasText: new RegExp("^\\s*" + label + "\\s*$", "i") }).first();
-  await away(page); await snap(name, { plus, search, item }, { hover: false });
+  await away(page); await snap(name, { plus, search, item });
   return item;
 }
 
 // A colour for the selected block, from its sidebar: `which` is "Text" or "Background", `swatch` the palette
 // name ("Accent 1", "Base"). In 7.x text colour sits in the Typography panel and the background in Background.
 // Snaps `as` with the palette open (places: item, swatch); { before: "name" } also snaps the screen before,
-// with `item` marked, for the click that opens it.
+// with `item` marked, for the click that opens it. The panel may be further down the sidebar: go to that screen with
+// { scroll: "name" } in the scene, and the sidebar is seen scrolling there instead of jumping.
 export async function pickColor(page, snap, which, swatch, as, { before } = {}) {
   const panel = await openPanel(page, which === "Text" ? "Typography" : "Background");
   const item = panel.locator(".block-editor-panel-color-gradient-settings__dropdown").filter({ hasText: /^\s*Color\s*$/ }).first();
@@ -193,7 +229,7 @@ export async function pickColor(page, snap, which, swatch, as, { before } = {}) 
 // person scrolls down to it. Snaps, in order (places in brackets):
 //   <as>-before  the block's sidebar, before the Post tab is clicked (postTab). Left out when the Post tab is already open
 //   <as>-tab     the Post tab, at its top (sidebar)
-//   <as>-panel   scrolled down to Categories, still closed (panel)
+//   <as>-panel   scrolled down to Categories, still closed (panel): { scroll: "<as>-panel" } in the scene shows the scroll
 //   <as>-open    the list of categories (box)
 //   <as>         ticked (box, publish)
 // The category must exist: make it on screen first, or as setup.
@@ -246,9 +282,10 @@ export async function activateTheme(page, WP, slug = "twentytwentyfive") {
 }
 
 // Put the theme's styles back as the theme made them (colours, fonts), so a flow that changes them can run twice.
-// Setup, not snapped. Call it from a wp-admin or editor page (it needs wp.apiFetch).
+// WordPress keeps a revision of each change, and Styles shows the count ("3 Revisions"): start a fresh WordPress for the
+// final capture if that shows. Setup, not snapped. Call it from a wp-admin or editor page (it needs wp.apiFetch).
 export async function resetStyles(page) {
-  await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 90000 });
+  await api(page);
   await page.evaluate(async () => {
     const t = (await wp.apiFetch({ path: "/wp/v2/themes?status=active" }))[0];
     const id = +t._links["wp:user-global-styles"][0].href.split("/").pop();
@@ -261,7 +298,7 @@ export async function resetStyles(page) {
 // { site, user }; call it yourself before a wp-admin or front-of-site screen that shows them. Needs wp.apiFetch.
 export async function siteIdentity(page, { site, user } = {}) {
   if (!site && !user) return;
-  await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 90000 });
+  await api(page);
   await page.evaluate(async ({ site, user }) => {
     if (site) await wp.apiFetch({ path: "/wp/v2/settings", method: "POST", data: { title: site } });
     if (user) await wp.apiFetch({ path: "/wp/v2/users/me", method: "POST", data: { name: user, nickname: user, first_name: user.split(" ")[0], last_name: user.split(" ").slice(1).join(" ") } });
@@ -324,8 +361,15 @@ export async function setPaletteColor(page, snap, name, hex, as = "palette") {
   await page.keyboard.press(process.platform === "darwin" ? "Meta+A" : "Control+A");
   await page.keyboard.type(hex.replace(/^#/, ""), { delay: 30 }); await page.keyboard.press("Tab"); await page.waitForTimeout(700);
   await away(page); await snap(as + "-picked", { swatch: sw, hex: hexBox }, { hover: false });
-  // A second click closes the picker: show it in the scene ({ click: "swatch", on: "<as>-picked", then: ... })
-  await sw.click({ force: true }); await page.waitForTimeout(600);
+  // A second click closes the picker (show it: { click: "swatch", on: "<as>-picked", then: ... }), except where only
+  // Escape does, as in Gutenberg 24.7: the capture says so, and the scene then shows the key
+  const picker = page.locator(".components-popover:visible").filter({ has: page.locator(".components-color-picker") });
+  for (const how of ["swatch", "Escape"]) {
+    if (!(await picker.count())) break;
+    if (how === "Escape") { await hexBox.focus().catch(() => {}); await page.keyboard.press("Escape"); } else await sw.click({ force: true });
+    await page.waitForTimeout(700);
+    if (how === "Escape") console.warn(`  setPaletteColor: here the picker closes with Escape, not a second click. In the scene: { press: "Escape", then: ... } on "${as}-picked"`);
+  }
 }
 
 // The Site Editor saves in two steps: Save, then a panel ("Are you ready to save?") with its own Save.
@@ -361,8 +405,10 @@ export async function pickGroupLayout(page, canvas, snap, layout = "Group", as =
 // The + inside an empty block (a group, a column) opens a small inserter, not a paragraph. Snaps "<as>" with the
 // block to pick as `item`, then picks it. `appender` is that + (in the canvas). `block` is matched exactly, so
 // "Heading" is never "Heading 2". It opens on six suggestions that change with use: a block that is not among
-// them is searched for, and the snap then shows its name in the search box (place `search`).
-export async function quickInsert(page, snap, appender, block = "Paragraph", as = "quick-insert") {
+// them is searched for, and the snap then shows its name in the search box (place `search`). { before: "name" } also
+// snaps the screen before the + is clicked, with `appender` marked.
+export async function quickInsert(page, snap, appender, block = "Paragraph", as = "quick-insert", { before } = {}) {
+  if (before) { await away(page); await snap(before, { appender }, { hover: false }); }
   await appender.click(); await page.waitForTimeout(900);
   const box = page.locator(".block-editor-inserter__quick-inserter").last();
   await box.waitFor({ timeout: 15000 });
@@ -378,6 +424,65 @@ export async function quickInsert(page, snap, appender, block = "Paragraph", as 
   await item.click(); await page.waitForTimeout(700);
 }
 
+// A caption for the picture in an Image block. The Add caption button is in the block toolbar, so that is shown for the
+// one step. Snaps, in order (places in brackets):
+//   <as>-before  the image selected, its toolbar showing (add, img)
+//   <as>-empty   the empty caption (cap): type on this one, { type: "...", into: "figcaption", canvas: true, then: "<as>" }
+//   <as>         the caption written (cap, img)
+// `figure` picks the block when there is more than one. Returns the caption.
+export async function addCaption(page, canvas, snap, text, as = "caption", { figure = canvas.locator("figure.wp-block-image").first() } = {}) {
+  await steadyToolbar(page, false);
+  const img = figure.locator("img").first(), cap = figure.locator("figcaption").first();
+  await img.click();
+  const add = page.getByRole("button", { name: "Add caption", exact: true }).first();
+  await add.waitFor({ timeout: 15000 });
+  await away(page); await snap(as + "-before", { add, img }, { hover: false });
+  await add.click(); await steadyToolbar(page);
+  await cap.waitFor({ timeout: 15000 }); await page.waitForTimeout(500);
+  await away(page); await snap(as + "-empty", { cap, img });
+  await cap.click(); await page.keyboard.type(text, { delay: 20 });
+  await away(page); await snap(as, { cap, img });
+  return cap;
+}
+
+// ── Lists in wp-admin ───────────────────────────────────────────────────────────────────────────────────────
+
+// Add a category on its own screen, starting from Posts. The Add Category button is below the bottom edge, so Enter in
+// the name box adds it: { press: "Enter", then: "<as>" } in the scene. Snaps, in order (places in brackets):
+//   <as>-posts   the list of posts (categories: the menu item)
+//   <as>-form    Categories (name): type the name on this one
+//   <as>-typed   the name written (name)
+//   <as>         the new category in the list (row, addPost)
+// Run removeCategories first, so it can run twice.
+export async function addCategory(page, WP, snap, category, as = "new-category") {
+  const menu = page.locator("#menu-posts .wp-submenu"), name = page.locator("#tag-name");
+  await page.goto(WP + "/wp-admin/edit.php", { waitUntil: "load" });
+  const link = menu.getByRole("link", { name: "Categories" }).or(menu.locator('a[href*="taxonomy=category"]')).first();
+  await away(page); await snap(as + "-posts", { categories: link }, { hover: false });
+  await link.click(); await name.waitFor({ timeout: 30000 });
+  // The keyboard goes to the name box without the page sliding down to it
+  const top = () => page.evaluate(() => { document.querySelector("#tag-name").focus({ preventScroll: true }); window.scrollTo(0, 0); });
+  await top(); await away(page); await snap(as + "-form", { name });
+  await page.keyboard.type(category, { delay: 20 }); await top();
+  await snap(as + "-typed", { name });
+  await page.keyboard.press("Enter");
+  const row = page.locator("#the-list tr").filter({ hasText: category }).first();
+  await row.waitFor({ timeout: 30000 }); await page.waitForTimeout(1200);
+  await page.evaluate(() => window.scrollTo(0, 0)); await away(page); await snap(as, { row, addPost: menu.locator('a[href="post-new.php"]') }, { hover: false });
+}
+
+// The list of posts or pages, then its Add button, then the empty editor. Snaps "<as>" with the button as `add`, and
+// returns the editor's canvas. The editor is opened again by openEditor (same screen), which turns off its welcome
+// guide and the "Choose a pattern" window. Pass openEditor and what it takes: { type: "page", site, user }.
+export async function addNew(page, WP, snap, openEditor, { type = "post", ...options } = {}, as = type + "-list") {
+  const q = type === "post" ? "" : "?post_type=" + type;
+  await page.goto(WP + "/wp-admin/edit.php" + q, { waitUntil: "load" });
+  const add = page.locator(".page-title-action").first();
+  await away(page); await snap(as, { add }, { hover: false });
+  await add.click(); await page.waitForSelector(".editor-header", { timeout: 90000 });
+  return openEditor("/wp-admin/post-new.php" + q, options);
+}
+
 // ── Posts and pages as setup ─────────────────────────────────────────────────────────────────────────────────
 
 // Make a post or page the demo needs before it starts (setup, not snapped), or bring back the one an earlier run
@@ -387,7 +492,7 @@ export async function quickInsert(page, snap, appender, block = "Paragraph", as 
 // edit is the path for openEditor: await openEditor(post.edit) opens it in the editor.
 // Call it from any wp-admin or editor page (it needs wp.apiFetch).
 export async function ensurePost(page, { type = "posts", title, content = "", status = "publish", featured, ...more } = {}) {
-  await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 90000 });
+  await api(page);
   return page.evaluate(async ({ type, title, content, status, featured, more }) => {
     const found = (await wp.apiFetch({ path: `/wp/v2/${type}?search=${encodeURIComponent(title)}&status=any&context=edit&per_page=100` }))
       .filter((p) => (p.title.raw || "").trim() === title.trim());
@@ -404,8 +509,14 @@ export async function ensurePost(page, { type = "posts", title, content = "", st
 // shows up again next run in lists, the Site Editor's preview and the front page. Pass the titles the flow makes:
 // removePosts(page, ["Opening hours"]). { type: "pages" } for pages. { all: true, keep: ["Garden"] } deletes every
 // post of that type except those, which also clears WordPress's own "Hello world!". Returns how many went.
-export async function removePosts(page, titles = [], { type = "posts", all = false, keep = [] } = {}) {
-  await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 90000 });
+export async function removePosts(page, titles = [], options = {}) {
+  // removePosts(page, { all: true }) means the same as removePosts(page, [], { all: true })
+  if (titles && !Array.isArray(titles) && typeof titles === "object") (options = titles), (titles = options.titles || []);
+  if (typeof titles === "string") titles = [titles];
+  const { type = "posts", all = false, keep = [] } = options;
+  const odd = Object.keys(options).filter((k) => !["type", "all", "keep", "titles"].includes(k));
+  if (odd.length) throw new Error("removePosts: no option called " + odd.join(", ") + ". It takes type, all and keep.");
+  await api(page);
   return page.evaluate(async ({ titles, type, all, keep }) => {
     const list = await wp.apiFetch({ path: `/wp/v2/${type}?status=any&context=edit&per_page=100` });
     const trashed = await wp.apiFetch({ path: `/wp/v2/${type}?status=trash&context=edit&per_page=100` }).catch(() => []);
@@ -419,7 +530,7 @@ export async function removePosts(page, titles = [], { type = "posts", all = fal
 // Delete categories an earlier run made (setup, not snapped), by their exact names: removeCategories(page, ["Recipes"]).
 // Their posts stay, moved to the site's default category. Returns how many went.
 export async function removeCategories(page, names = []) {
-  await page.waitForFunction(() => window.wp && wp.apiFetch, null, { timeout: 90000 });
+  await api(page);
   return page.evaluate(async (names) => {
     const gone = (await wp.apiFetch({ path: "/wp/v2/categories?per_page=100&context=edit" })).filter((c) => names.includes(c.name));
     for (const c of gone) await wp.apiFetch({ path: `/wp/v2/categories/${c.id}?force=true`, method: "DELETE" });

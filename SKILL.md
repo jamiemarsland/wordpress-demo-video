@@ -82,13 +82,14 @@ install software for them without asking.
    `band`, `arrow`, `dots`, `select`, `select-label`, `ripple`, `ibeam`,
    `resize`, `intro`, `intro-title`, `intro-kicker`, `outro`, `outro-title`,
    `outro-link`, and in a Short also `heads` and `steps`. Name a screen for
-   what it shows instead (`captioned`, `overlay-on`). `steps.mjs` stops on a
-   clash, but only after the capture, so it costs a capture again.
+   what it shows instead (`captioned`, `overlay-on`). The capture stops at the
+   first clash.
 
    **On a screen you don't know, explore it first: don't guess names or write
    probe scripts.** Write the flow as far as you know it, with a `snap` where
-   you are unsure, and run `make.sh --explore <demo folder>` (about 15
-   seconds, copies nothing). For each snap it writes
+   you are unsure, and run `make.sh --explore <demo folder>` (about 40
+   seconds for a flow of 20 screens, copies nothing; the last look is kept in
+   `explore-previous/`). For each snap it writes
    `explore/explore-<snap>.txt`: every button, link, field, tab and menu item
    that can be seen, grouped by where it sits (a window open on top, the top
    bar, the sidebar, the block toolbar, the editor canvas), each with its exact
@@ -108,7 +109,7 @@ install software for them without asking.
    even with their + on screen: click the column first, then its +.
 
 4. **Write the scene as a list of steps** in `steps.mjs`, beside `flow.mjs`.
-   Start from the template's own: `cp steps.example.mjs steps.mjs`.
+   `new.sh` starts you with the template's own (kept as `steps.example.mjs`).
    `make.sh` turns it into the scene (`kit/steps.mjs` works out every time, the
    pointer path, typing, zooms and captions; nothing is timed by hand):
 
@@ -121,7 +122,7 @@ install software for them without asking.
      { caption: "Write" },
      { screen: "paragraph-empty" },
      { type: "We landed with no plan beyond good coffee.", into: "p.wp-block-paragraph", canvas: true, on: "paragraph" },
-     { zoom: "paragraph", on: "paragraph", scale: 1.4, seconds: 2.5 },  // in, and back out after 2.5 s
+     { zoom: "paragraph", on: "paragraph", scale: 1.35, seconds: 2.5, hold: true },  // in, and back out
      { caption: "Publish" },
      { click: "publish", on: "paragraph", then: "published" },
      { wait: 1.5 },
@@ -138,7 +139,15 @@ install software for them without asking.
    before has come back out, so two in a row do not bounce. Leave `hold` off
    when the next step types or clicks inside the zoomed area: with `hold`, that
    step waits until the camera has pulled back out, so the typing is seen
-   small.
+   small. Typing after a zoom waits until the camera has arrived. A click
+   outside the picture waits until it is back out, and the run says so.
+
+   **To show a setting and what it changes, zoom on both**:
+   `{ zoom: ["overlay", "cap"], seconds: 3.5 }` goes in as close as it can with
+   both in the picture. Mark both on the same screen. For a large one, name the
+   part that changes: `"photo@0.7,0.9"`. If they are too far apart the camera
+   stays still, and the run says so. `on:` may name any copied screen, also one
+   not shown yet: use it when the place is marked only there.
 
    After changing only `steps.mjs`, re-render without copying the screens
    again: `make.sh --scene <demo folder>` (about 40 seconds). `VIDEO=demo.mp4`
@@ -163,9 +172,18 @@ install software for them without asking.
    nothing else on that screen gives it away. A box that held a value (a
    colour's hex, a radius) keeps it until the first key, so leave `start` out.
 
-   With `at:`, the pointer goes to the field before the typing. With `into:`
-   it stays where it was, so mark the field in `snap()` and use `at:` for any
-   form field: `{ type: "image", at: "search", then: "inserter" }`.
+   The pointer goes to the text before the typing: to the field with `at:`, or
+   just past where the words will end with `into:` (measured in the copy). It
+   stays put if it is on that block and clear of the words, or with
+   `stay: true`. An `into:`
+   that matches nothing stops the run.
+
+   Two more steps: `{ scroll: "name" }` scrolls the sidebar from how it is to
+   how it is on that screen, so it doesn't jump. `{ press: "Enter", then:
+   "name" }` shows the key by the pointer, for a step done with a key.
+
+   An opening title fits on one line up to about 33 characters, two up to about
+   60.
 
    Every place a step clicks must be given to `snap()` on that screen; the
    tool stops and names any that are missing. `canvas: true` is for text
@@ -193,7 +211,9 @@ install software for them without asking.
 
 7. **Look before you reply.** `npx hyperframes snapshot --at <seconds>` in the
    demo folder at every moment you changed, and read the frames. A passing
-   check does not show how it looks.
+   check does not show how it looks. `make.sh` also leaves `<video>-sheet.png`,
+   a frame every 1.5 s on one picture (`kit/sheet.sh <video.mp4> 0.5` for a
+   closer one): look at it first.
 
 ## Rules for flows
 
@@ -208,9 +228,11 @@ install software for them without asking.
 - **Mark where the pointer goes.** Pass Playwright locators to `snap` for
   every button or field the pointer will visit. The scene reads their
   positions from `states.js`, so nothing is placed by eye.
-- **Hide the local address.** The template's `replace` patterns keep
+- **Addresses.** Each post and page gets its own (`/our-menu/`, from its real
+  address or its title) by itself, in place of WordPress's `?p=12`.
+  The template's `replace` patterns keep
   `127.0.0.1` out of the video on any port, in the screens and their styles.
-  Capture warns if the address is still in a copy. Give the site a believable name and author with
+  The capture warns if the address is still in a copy. Give the site a believable name and author with
   `openEditor(path, { site, user })`.
 - **Giving the flow a new name.** `name` in `flow.mjs` is the folder the
   screens are copied to. Change it and three things must change with it: the
@@ -290,6 +312,8 @@ install software for them without asking.
   caption, an overlay or the next block ends up below the bottom edge. When
   the person's picture is tall, upload a widescreen crop of it (for example
   `ffmpeg -i in.png -vf "crop=iw:iw*9/16" wide.png`) and say so in the report.
+  When a caption or other text will lie over the picture, look at what the crop
+  puts behind it: pale text needs a dark, plain area at the bottom.
 - `openEditor` works for the post editor and the site editor
   (`/wp-admin/site-editor.php?canvas=edit`). It dismisses the welcome guides,
   and closes the sidebar panels an earlier run left open (Categories, Tags), so
@@ -324,160 +348,85 @@ install software for them without asking.
   In the scene, type into that field as usual: it shows the old value until
   the first key. A copy taken with `hover: false` has no focus ring; to show
   the field as clicked into, call `wear(node, "focus")` on it in the scene.
-  `openPanel` scrolls the sidebar: if the video should show that scroll, snap
-  before and after it.
-- **Helpers for the block editor** (WordPress 7.x), in `kit/helpers.mjs`.
-  A new demo has a link to the kit, so a flow imports them as
-  `import { away, uploadMedia } from "./.kit/helpers.mjs";`. Each does a real
-  step, tested on WordPress 7.2. Use them before writing your own selectors
-  (and for anything they don't cover, take the selectors from `make.sh --explore`):
-  - `away(page)`: move the mouse where it leaves no hover look.
-  - `uploadMedia(page, file, { title, alt })`: put a picture from disk into the
-    Media Library, once. Setup, not snapped. If the file has changed since (a
-    new crop), it replaces the picture of that title in the library.
-  - `pickFromLibrary(page, snap, title, as)`: in the media window, switch to
-    the library if it opened on Upload, click the picture and press Select.
-    Snaps `<as>-library` and `<as>-picked` (places: `tab`, `thumb`, `select`).
-  - `sidebarTab(page, "Styles")`: the block sidebar's tabs are icons, found by
-    label ("Settings", "Styles"). Colours, borders and sizes are under Styles.
-    Some blocks have no tabs (a Group in 7.2): it then returns null and says so,
-    and the panels are there without one.
-  - `openPanel(page, "Border", { add: "Radius" })`: a sidebar panel by its
-    heading, scrolled into view. `add` turns on a setting the panel hides.
-  - `field(panel, "Radius")`: a box in a panel by its label. The Border
-    panel's first box is the width, not the radius.
-  - `inserterShot(page, snap, name, "image", "Image")`: the inserter opened and
-    searched, with the block about to be picked. Returns the item to click.
-    Use it so a block is seen being added, not appearing from nowhere. Snaps
-    `<name>-open` (nothing searched yet) and `<name>` (the results): in the
-    scene, `{ click: "plus", then: "<name>-open" }`, `{ type: "image", at:
-    "search", then: "<name>" }`, `{ click: "item", then: ... }`. After clicking
-    the item, `closeInserter(page, snap, "added")` snaps the new block with the
-    inserter still open (place `close`) and closes it: WordPress leaves the inserter open (it also puts the
-    keyboard back in the new block, so typing straight after it works).
-  - `pickColor(page, snap, "Background", "Accent 1", as)`: a block colour. In
-    7.x the text colour is in the Typography panel and the background in
-    Background.
-  - `tickCategory(page, snap, "Recipes", as)`: the Post tab, scrolled down to
-    Categories (it starts below the bottom edge), opened, and the category
-    ticked. Snaps `<as>-before` (place `postTab`), `-tab`, `-panel` (`panel`),
-    `-open` (`box`) and `<as>` (`box`, `publish`). `removeCategories(page,
-    ["Recipes"])` is the setup that clears an earlier run's.
-  - `frontPage(page, snap, url, as, places, y)`: the site as a visitor sees it,
-    every picture loaded and the admin toolbar hidden (`{ toolbar: true }` as
-    the last argument keeps it).
-  - `activateTheme(page, WP, "twentytwentyfive")`: setup. The test WordPress
-    may start on another theme ("Ipsum"), and the REST API cannot switch one.
-  - `resetStyles(page)`: setup. Puts colours and fonts back as the theme made
-    them, so a flow that changes Styles can run twice.
-  - `siteEditor(page, WP, { site, user })`: open the Site Editor at its menu
-    (Styles, Navigation, Pages). Use it instead of `openEditor`, which waits
-    for an editing canvas the menu does not have. Give it the same `site` and
-    `user` as `openEditor`, or its preview shows "My WordPress Website".
-    `siteIdentity(page, { site, user })` sets them for any other screen.
-  - `ensurePost(page, { title, content, type, status, featured })`: setup. A
-    post or page the demo needs before it starts, found by title so it is made
-    once. `content` is block markup; `featured` a media id from `uploadMedia`.
-    Returns `{ id, link, edit }`.
-  - `removePosts(page, ["Opening hours"])`: setup. Deletes what earlier runs
-    published, for good. `{ type: "pages" }` for pages; `{ all: true, keep:
-    [...] }` clears every post but those (and "Hello world!" with them).
-  - `openStyles(page, snap, { before: "menu" })`: the Site Editor's Styles. It
-    remembers a panel left open last time, and clicking Styles would then close
-    it. `before` snaps the menu first with the place `styles`, for the click.
-  - `setPaletteColor(page, snap, "Accent 1", "#E5482D", as)`: Colors, Edit
-    palette, the colour, its hex. Snaps every screen in order, with the place
-    for each click: `<as>-colors`, `-palette`, `-swatches`, `-picker` (the old
-    colour still showing: type the hex there with `{ type: "E5482D", at: "hex"
-    }`, without `start`) and `-picked` (click `swatch` there to close the picker).
-  - `saveSiteEditor(page, snap, as)`: the Site Editor saves in two steps; the
-    "Are you ready to save?" panel is drawn only while it has focus, so it is
-    snapped with focus kept. Snaps `<as>-before` (place `save`), `-review`
-    (`confirm`) and `-saved` (`notice`).
-  - **The screen before a click.** A step that clicks needs that place on the
-    screen *before* the click. `inserterShot` and `pickColor` take
-    `{ before: "name" }` to snap that screen too (with `plus` or `item`).
-  - `pickGroupLayout(page, canvas, snap, "Group", as)`: a new Group block asks
-    for a layout first (Group, Row, Stack, Grid).
-  - `quickInsert(page, snap, appender, "Paragraph", as)`: the + inside an empty
-    block opens a small inserter, not a paragraph. The name is matched exactly
-    ("Heading" is not "Heading 2"); a block not among its suggestions is
-    searched for.
+  `openPanel` scrolls the sidebar: snap before and after it, and go to the
+  second with `{ scroll: "name" }` so the scroll is seen.
+- **Use the helpers before writing your own selectors**: the table is below,
+  under "Helpers".
 - A flow can return data for the scene (see `examples/guided-prototype/flow.mjs`,
   which returns the theme's real colours). It lands in `states.js` as `data`.
 
+## Helpers
+
+In `kit/helpers.mjs`, tested on WordPress 7.2 and Gutenberg 24.7. Each does a
+real step. A new demo has a link to the kit:
+`import { away, uploadMedia } from "./.kit/helpers.mjs";`. The table is all you
+need: no need to read the code. For anything not here, take the selectors from
+`make.sh --explore`. `<as>` is the name you pass.
+
+**Steps that are shown.** Snaps are in the order they happen, each with its
+places in brackets.
+
+| Helper | Snaps (places) |
+| --- | --- |
+| `addNew(page, WP, snap, openEditor, { type: "page", site, user }, as)`: the list of posts or pages, its Add button, the empty editor. Returns the canvas | `<as>` (`add`) |
+| `inserterShot(page, snap, as, "image", "Image", { before })`: the block inserter, searched. Returns the item: click it | `before` (`plus`), `<as>-open` (`plus`, `search`), `<as>` (`plus`, `search`, `item`) |
+| `closeInserter(page, snap, name)`: after clicking the item. WordPress leaves the inserter open; the keyboard goes back to the new block | `name` (`close`) |
+| `quickInsert(page, snap, appender, "Paragraph", as, { before })`: the + in an empty column or group. Exact name: "Heading" is not "Heading 2" | `before` (`appender`), `<as>` (`item`, and `search` if it had to search) |
+| `pickGroupLayout(page, canvas, snap, "Group", as)`: a new Group asks for Group, Row, Stack or Grid | `<as>` (`layout`) |
+| `pickFromLibrary(page, snap, title, as)`: in the media window | `<as>-upload` (`tab`) only if it opened on Upload, `<as>-library` (`thumb`, `select`, `tab`), `<as>-picked` (`thumb`, `select`) |
+| `addCaption(page, canvas, snap, text, as)`: a caption for an Image block | `<as>-before` (`add`, `img`), `<as>-empty` (`cap`, `img`), `<as>` (`cap`, `img`) |
+| `sidebarTab(page, "Styles", snap, { before })`: the block sidebar's icon tabs (colours, borders and sizes are under Styles). Returns the tab, or null when the block has no tabs (a Group) | `before` (`tab`) |
+| `pickColor(page, snap, "Background", "Accent 1", as, { before })`: a block's colour, `"Text"` or `"Background"` | `before` (`item`), `<as>` (`item`, `swatch`) |
+| `tickCategory(page, snap, "Recipes", as)`: Post tab, down to Categories, tick it | `<as>-before` (`postTab`), `<as>-tab`, `<as>-panel` (`panel`), `<as>-open` (`box`), `<as>` (`box`, `publish`) |
+| `addCategory(page, WP, snap, "Recipes", as)`: a new category on its own screen, added with Enter | `<as>-posts` (`categories`), `<as>-form` (`name`), `<as>-typed` (`name`), `<as>` (`row`, `addPost`) |
+| `openStyles(page, snap, { before })`: the Site Editor's Styles | `before` (`styles`) |
+| `setPaletteColor(page, snap, "Accent 1", "#E5482D", as)`: after `openStyles` | `<as>-colors` (`colors`), `<as>-palette` (`edit`), `<as>-swatches` (`swatch`), `<as>-picker` (`swatch`, `hex`: type here, without `start`), `<as>-picked` (`swatch`, `hex`). The capture says when Escape, not `swatch`, closes the picker |
+| `saveSiteEditor(page, snap, as)`: Save, then the panel that asks again | `<as>-before` (`save`), `<as>-review` (`save`, `confirm`), `<as>-saved` (`notice`) |
+| `frontPage(page, snap, url, as, places, y, { toolbar })`: the site as a visitor sees it, pictures loaded, admin toolbar hidden unless `toolbar: true` | `<as>` (your places) |
+
+A step that clicks needs that place on the screen *before* the click: that is
+what `{ before: "name" }` is for. After `pickColor` or `tickCategory` has
+scrolled the sidebar, go to that screen with `{ scroll: "name" }`.
+
+**Places and fields, not snapped**
+
+| Helper | What it does |
+| --- | --- |
+| `away(page)` | Moves the mouse where it leaves no hover look. Call it before a snap |
+| `openPanel(page, "Border", { add: "Radius" })` | A sidebar panel by its heading, scrolled into view. `add` turns on a setting it hides |
+| `field(panel, "Radius")` | A box in a panel by its label (the Border panel's first box is the width) |
+| `fillField(page, field, text)` | Types over what a field already holds |
+| `steadyToolbar(page)` | Hides the floating block toolbar; `steadyToolbar(page, false)` shows it again |
+
+**Setup, not shown.** All are safe to run twice. Those marked * need an editor
+screen (`openEditor` or `siteEditor` first): the lists in wp-admin (Posts,
+Categories, Themes) and the front of the site can't run them, and say so.
+
+| Helper | What it does |
+| --- | --- |
+| `uploadMedia(page, file, { title, alt })` * | A picture into the Media Library, once; replaced when the file has changed. Returns `{ id, url }` |
+| `ensurePost(page, { title, content, type, status, featured })` * | A post or page the demo needs, found by title. `content` is block markup, `featured` a media id. Returns `{ id, link, edit }` |
+| `removePosts(page, ["Opening hours"], { type: "pages" })` * | Deletes what earlier runs made, for good. `{ all: true, keep: [...] }` clears the rest too, "Hello world!" included |
+| `removeCategories(page, ["Recipes"])` * | The same for categories |
+| `activateTheme(page, WP, "twentytwentyfive")` | The test WordPress may start on another theme ("Ipsum") |
+| `resetStyles(page)` * | Colours and fonts back as the theme made them. The count of revisions stays ("3 Revisions" in Styles): for a clean one, start a fresh WordPress |
+| `siteEditor(page, WP, { site, user })` | Opens the Site Editor at its menu, where `openEditor` would wait for a canvas that isn't there |
+| `siteIdentity(page, { site, user })` * | Site title and name, for a screen opened with `page.goto` |
+
+**Whole demos to copy from**, each captured and rendered as written:
+`references/examples.md` has an image with a caption and a sidebar setting, a
+category made and used, and a Site Editor colour followed by a page with
+columns.
+
 ## Rules for scenes
 
-- Each copied screen is an `<iframe class="rs-screen">` pointing at
-  `assets/captured/<flow name>/<state>.html`. The scene shows one at a time.
-- Change what a copy says with `write()` (typed text with a caret) and
-  `label()` (plain text), aimed at the same selectors WordPress uses. Do not
-  restyle or rebuild WordPress's markup. `write()` also types into form
-  fields: a search box, a price, a settings field
-  (`write(find(page("search"), "#plugin-search-input"), text, caretOn)`).
-- Typing speed is the two times given to `keyTimes(text, from, to, seed)`:
-  the text is typed between `from` and `to`. Slower typing is a later `to`;
-  move every later time in `T` by the same amount and lengthen the video to
-  match.
-- Pointer targets come from `at("<state>", "<place>")`. Pass the same point to
-  `press(time, point)` so the click ripple lands on it.
-- Zooms: `zoomOn(point, scale, start, end)`. Zoom in for reading and typing
-  (1.4 to 1.6), come back out before the pointer crosses the screen.
-- How strong the zooms are is one setting, the `zoom` variable. Write the
-  scales for `standard` and let the level do the rest:
-
-  | `zoom` | What it looks like |
-  | --- | --- |
-  | `none` | The camera stays still |
-  | `calm` | A slow, gentle lean in, about half as close |
-  | `standard` | As written in the scene |
-  | `lively` | Closer and quicker |
-
-  Set it on the scene's element in `index.html`, next to
-  `data-composition-src`: `data-variable-values='{"zoom":"calm"}'` (add it to
-  the list if other variables are already there), then render. Use `calm` when
-  the person says slow, subtle or less movement, `none` when motion could
-  bother viewers, `lively` for short social clips. Write `zoomOn` calls in the
-  order they happen. At `lively`, look at the frames: what is being clicked or
-  typed must still be in view.
-- **Full screen:** set the `frame` variable to `full` and WordPress fills the
-  whole picture, with no brand background, border or zooming. Set it the same
-  way: `data-variable-values='{"frame":"full"}'`. The camera stays still
-  whatever `zoom` says. The opening and closing cards, pointer, click ripples
-  and step captions stay. Use it when the person says full screen, or wants it
-  to look like a plain screen recording. Two things to check in the frames:
-  - Captions sit over WordPress at the bottom left, not in their own strip.
-    Make sure none covers something the step is about; if one does, move
-    `.is-full #rs-caption` in the scene.
-  - Nothing is enlarged, so small text stays small. For a video that will be
-    watched on a phone, suggest a vertical Short, or `window` with zooms.
-
-  `none` with the default `window` is different: the camera is still, but
-  WordPress stays in its window on the background.
-- **Selected object:** set `frame` to `selected` and WordPress sits on a white
-  canvas like an object picked in a design tool: an outline with handles in
-  the brand colour, and a tag underneath. Zooms work as usual, and the tag
-  steps aside while the camera is in. `frameLabel` is the words on the tag:
-  name the screen ("Post editor", "WooCommerce").
-  - **Colour dots** are for a demo that switches between looks. Call
-    `dots([[colour, time], ...])` in the scene, after `T`. The ring moves to
-    each dot at its time, and the call returns where the pointer clicks each
-    one. `examples/theme-looks` is a finished demo: one post in four of the
-    theme's own styles, each applied in the real editor and copied.
-  - Only show looks WordPress really has. Never recolour a copied screen to
-    fill a dot. The dots themselves are drawn by the video and are not part of
-    WordPress: say so in the report.
-  - Keep the camera still (no `zoomOn`) while dots are being clicked, or they
-    leave the picture.
-  - Change looks with a wipe, as the example does. A fade shows two fonts on
-    top of each other.
-- Captions: one short line per step in the `captions` list. Say what the
-  person is doing, in their words ("Give your post a title"), not the name of
-  the control.
-- Everything visible must be a function of the time `t` passed to `render`.
-  No timers, no random numbers without a seed, no network.
-- Changing the length: update `data-duration` on the clip in the scene and on
-  both elements in `index.html`.
+- Captions: one short line per step. Say what the person is doing, in their
+  words ("Give your post a title"), not the name of the control.
+- The look is set in `index.html`, on the scene's element:
+  `data-variable-values='{"zoom":"calm","frame":"full"}'`. `zoom` is `none`,
+  `calm`, `standard` or `lively`; `frame` is `window`, `full` (full screen) or
+  `selected` (an outlined object on white). Before using `full`, `selected` or
+  a scene written by hand, read `references/scenes.md`.
 
 ## When the demo needs more
 

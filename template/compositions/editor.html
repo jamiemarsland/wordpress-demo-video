@@ -52,8 +52,9 @@
     /* The editor window sits at 83% on the background, above the caption strip; the camera zooms the whole frame */
     #rs-frame {
       position: absolute;
-      left: 163px;
-      top: 30px;
+      /* zoom shrinks the offsets too, so they are divided by it: the window sits 163px in, centred (FRAME below) */
+      left: calc(163px / 0.83);
+      top: calc(30px / 0.83);
       width: 1920px;
       height: 1080px;
       zoom: 0.83;
@@ -97,6 +98,7 @@
       font-weight: 600;
       letter-spacing: -0.02em;
       max-width: 1500px;
+      text-wrap: balance;
     }
     .rs-card p {
       margin: 0;
@@ -157,8 +159,8 @@
       display: none;
     }
     .is-selected #rs-frame {
-      left: 250px;
-      top: 62px;
+      left: calc(250px / 0.74);
+      top: calc(62px / 0.74);
       zoom: 0.74;
     }
     .is-selected #rs-window {

@@ -12,7 +12,7 @@
 import { chromium } from "playwright-core";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile, rm } from "node:fs/promises";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { findChrome } from "./chrome.mjs";
 import { explore as exploreScreen } from "./explore.mjs";
 import path from "node:path";
@@ -317,7 +317,37 @@ export async function run(flowFile, outArg) {
   }
   // The saveCss above uses this too, so it is declared as a function
   function swapAll(text) { return (flow.replace || []).reduce((t, [from, to]) => t.replace(from, to), text); }
-  const swap = (text) => (flow.replace || []).reduce((t, [from, to]) => t.replace(from, to), text);
+  // A post that is not on a pretty address is linked as ?p=12. In the video it gets the address it would have on a real
+  // site (/our-menu/), each its own, on whatever address the flow's rules put in place of the test site's.
+  const slugs = new Map();
+  const plain = /\/\?(?:p|page_id)=(\d+)(?:(?:&amp;|&)[\w=;&%-]*)?/g;
+  async function learnSlugs(texts) {
+    if (app) return;
+    const ids = [...new Set(texts.flatMap((t) => [...t.matchAll(plain)].map((m) => m[1])))].filter((id) => !slugs.get(id)?.kept);
+    if (!ids.length) return;
+    const found = await page.evaluate(async (ids) => {
+      const get = async (type, id) => {
+        if (window.wp && wp.apiFetch) return wp.apiFetch({ path: `/wp/v2/${type}/${id}?context=edit` });
+        const r = await fetch(`/?rest_route=/wp/v2/${type}/${id}`); if (!r.ok) throw 0; return r.json();
+      };
+      const out = {};
+      for (const id of ids) for (const type of ["posts", "pages"]) {
+        const p = await get(type, id).catch(() => null);
+        if (p) { out[id] = { slug: p.slug || p.generated_slug || "", kept: p.status === "publish" }; break; }
+      }
+      // A draft has no address yet: take the one the editor will give it, from its title
+      const ed = window.wp && wp.data && wp.data.select("core/editor");
+      const now = ed && ed.getCurrentPostId && ed.getCurrentPostId();
+      if (now && ids.includes(String(now)) && !(out[now] && out[now].kept)) {
+        const slug = ed.getEditedPostSlug && String(ed.getEditedPostSlug() || "");
+        if (slug && slug !== String(now)) out[now] = { slug, kept: false };
+      }
+      return out;
+    }, ids).catch(() => ({}));
+    for (const id in found) if (found[id].slug && !/^auto-draft/.test(found[id].slug)) slugs.set(id, found[id]);
+  }
+  const siteNow = swapAll(WP);
+  const swap = (text) => swapAll(text).split(siteNow).map((part, i) => (i ? part.replace(/^\/\?(?:p|page_id)=(\d+)(?:(?:&amp;|&)[\w=;&%-]*)?/, (m, id) => (slugs.has(id) ? "/" + slugs.get(id).slug + "/" : m)) : part)).join(siteNow);
   const escAttr = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
   // marks: named places on the screen (Playwright locators) the video's pointer will go to
@@ -327,7 +357,13 @@ export async function run(flowFile, outArg) {
   const exploreDir = path.join(path.dirname(path.resolve(flowFile)), "explore");
   const explore = (label = "screen") => exploreScreen(page, label, { dir: exploreDir });
   const exploring = !!process.env.EXPLORE;
+  // Screens named like one of the scene's own parts ("bg", "caption") would take its place in the video: stop at the
+  // first one, not after everything has been copied
+  const taken = new Set();
+  const scene = path.join(path.dirname(path.resolve(flowFile)), "compositions");
+  if (existsSync(scene)) for (const f of readdirSync(scene).filter((f) => f.endsWith(".html"))) for (const m of readFileSync(path.join(scene, f), "utf8").matchAll(/<(\w+)[^>]*\bid="rs-([\w-]+)"/g)) if (m[1] !== "iframe") taken.add(m[2]);
   async function snap(name, marks = {}, { hover = true } = {}) {
+    if (taken.has(name)) throw new Error(`"${name}" can't be a screen's name: the video's own parts use it. Call it "${name}-shot", here and in steps.mjs.`);
     await page.waitForTimeout(350);
     // make.sh --explore: no copy, only the list of what is on each screen the flow snaps
     if (exploring) {
@@ -349,6 +385,7 @@ export async function run(flowFile, outArg) {
       } else console.warn("  no place found for", key, "in", name);
     }
     const d = await page.evaluate(serializeInPage, hover);
+    await learnSlugs([d.body, ...d.frames.map((f) => f.body)]);
     for (const href of d.missing) console.warn("  could not read styles from", href);
     for (const what of d.stills || []) console.warn("  shown as a still picture in", name + ":", what, "(it comes from another site, so there is nothing to copy)");
     // One picture of the whole window, shown through the area of each thing that has no markup to copy

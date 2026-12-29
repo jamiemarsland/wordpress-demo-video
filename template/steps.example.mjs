@@ -11,7 +11,7 @@ export const steps = [
   { caption: "Write" },
   { screen: "paragraph-empty" },
   { type: "We landed with no plan beyond good coffee and a long walk.", into: "p.wp-block-paragraph", canvas: true, on: "paragraph" },
-  { zoom: "paragraph", on: "paragraph", scale: 1.35, seconds: 2.5 },
+  { zoom: "paragraph", on: "paragraph", scale: 1.35, seconds: 2.5, hold: true },
   { caption: "Publish" },
   { click: "publish", on: "paragraph", then: "published" },
   { caption: "Your post is live" },

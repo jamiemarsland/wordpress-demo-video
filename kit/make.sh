@@ -44,7 +44,8 @@ fi
 [ -d "$KIT/node_modules/playwright-core" ] || (cd "$KIT" && npm install --silent)
 
 if [ -n "$EXPLORE_ONLY" ]; then
-  rm -rf "$PROJECT/explore"
+  # The last look is kept, one back, to compare with
+  if [ -d "$PROJECT/explore" ]; then rm -rf "$PROJECT/explore-previous"; mv "$PROJECT/explore" "$PROJECT/explore-previous"; fi
   EXPLORE=1 node "$KIT/capture.mjs" "$PROJECT/flow.mjs" || true
   echo "What is on each screen: $PROJECT/explore/explore-<snap name>.txt and .png (and explore-failed.* if the flow broke)."
   exit 0
@@ -157,3 +158,4 @@ rm -f "$RENDER_LOG"
 # Flashes, blinks, judder and loudness, the way a viewer would notice them
 if [ -f .camera-moves.json ]; then node "$KIT/audit.mjs" "$VIDEO" --camera "$PROJECT/.camera-moves.json" || true; else node "$KIT/audit.mjs" "$VIDEO" || true; fi
 echo "Video: $PROJECT/$VIDEO"
+"$KIT/sheet.sh" "$PROJECT/$VIDEO" || true

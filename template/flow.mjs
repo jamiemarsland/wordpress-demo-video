@@ -9,9 +9,8 @@ export const copy = {
 };
 
 // The local test site's address never appears in the video, whichever port it runs on.
-// The post's own address (?p=12) becomes the address it would have on a real site.
+// Each post's own address (?p=12) becomes the one it would have on a real site (/notes-from-a-week-in-lisbon/) by itself.
 export const replace = [
-  [/https?:\/\/127\.0\.0\.1:\d+\/\?(?:p|page_id)=\d+(&amp;[\w=;&-]*)?/g, "https://atlasandink.blog/notes-from-a-week-in-lisbon/"],
   [/https?:\/\/127\.0\.0\.1:\d+/g, "https://atlasandink.blog"],
   [/https?%3A%2F%2F127\.0\.0\.1%3A\d+/gi, "https%3A%2F%2Fatlasandink.blog"], // the same address inside a link (log out)
   [/127\.0\.0\.1:\d+/g, "atlasandink.blog"],

@@ -14,4 +14,5 @@ cp -R "$KIT/../$FROM/." "$1"
 NAME="$(basename "$1")"
 ln -s "$KIT" "$1/.kit" # flows import the kit's helpers as "./.kit/helpers.mjs"
 sed -i.bak "s/wp-demo-real/$NAME/g" "$1/package.json" "$1/meta.json" && rm -f "$1"/*.bak
-echo "Created $1. Edit flow.mjs and compositions/$SCENE.html, then run: \"$KIT/make.sh\" \"$1\""
+if [ "$SCENE" = short ]; then EDIT="compositions/short.html"; else cp "$1/steps.example.mjs" "$1/steps.mjs"; EDIT="steps.mjs"; fi
+echo "Created $1. Edit flow.mjs and $EDIT, then run: \"$KIT/make.sh\" \"$1\""
