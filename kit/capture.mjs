@@ -364,6 +364,12 @@ export async function run(flowFile, outArg) {
   if (existsSync(scene)) for (const f of readdirSync(scene).filter((f) => f.endsWith(".html"))) for (const m of readFileSync(path.join(scene, f), "utf8").matchAll(/<(\w+)[^>]*\bid="rs-([\w-]+)"/g)) if (m[1] !== "iframe") taken.add(m[2]);
   async function snap(name, marks = {}, { hover = true } = {}) {
     if (taken.has(name)) throw new Error(`"${name}" can't be a screen's name: the video's own parts use it. Call it "${name}-shot", here and in steps.mjs.`);
+    // A helper such as field() has to be awaited; one given without await is waited for here
+    marks = { ...marks };
+    for (const key in marks) {
+      marks[key] = await marks[key];
+      if (!marks[key] || typeof marks[key].first !== "function") throw new Error(`snap("${name}"): the place "${key}" is not something on the page (a Playwright locator). It is ${marks[key] === null ? "null" : typeof marks[key]}.`);
+    }
     await page.waitForTimeout(350);
     // make.sh --explore: no copy, only the list of what is on each screen the flow snaps
     if (exploring) {
@@ -379,6 +385,18 @@ export async function run(flowFile, outArg) {
       const b = await loc.first().boundingBox({ timeout: 4000 }).catch(() => null);
       if (b) {
         places[key] = { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) };
+        // A setting in a sidebar or pop-up: the whole of it, with its label and its other choices, so a zoom can keep
+        // them in the picture
+        const row = await loc.first().evaluate((n) => {
+          if (n.ownerDocument !== document || !n.closest(".interface-complementary-area, .components-popover")) return null;
+          let row = null;
+          for (let p = n; p && !p.matches(".interface-complementary-area, .components-panel__body, .components-tools-panel, .components-popover"); p = p.parentElement)
+            if (p.matches("fieldset, .components-base-control, .components-input-control, .components-tools-panel-item, .components-panel__row") && p.getBoundingClientRect().height <= 170) row = p;
+          if (!row) return null;
+          const r = row.getBoundingClientRect();
+          return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+        }).catch(() => null);
+        if (row) places[key].row = row;
         // The video shows only the window: a place past its edge cannot be pointed at (clicking it would also scroll the page)
         if (b.y + b.height / 2 > view.height || b.x + b.width / 2 > view.width || b.y + b.height / 2 < 0 || b.x + b.width / 2 < 0)
           console.warn("  the place", key, "in", name, "is outside the " + view.width + "x" + view.height + " window (at " + Math.round(b.x) + "," + Math.round(b.y) + "): scroll it into view and snap again, or use the keyboard (Enter in a form)");

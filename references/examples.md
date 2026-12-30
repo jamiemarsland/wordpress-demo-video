@@ -10,7 +10,7 @@ the words. The helpers' snaps and places are in the table in `SKILL.md`.
 
 ## An image, its caption, and a sidebar setting
 
-About 35 seconds. Needs a wide picture, `loaves.png`, beside `flow.mjs`, and the Gutenberg plugin: the caption's Overlay setting is not in WordPress 7.2 itself. Note the zoom on the setting and the caption together.
+About 35 seconds. Needs a wide picture, `loaves.png`, beside `flow.mjs` (`kit/picture.mjs <demo folder> bread` draws one: rename it), and the Gutenberg plugin: the caption's Overlay setting is not in WordPress 7.2 itself. Note the zoom on the setting and the caption together.
 
 `flow.mjs`:
 
@@ -132,7 +132,7 @@ export const steps = [
 
 ## A colour in the Site Editor, then a page with two columns
 
-About 40 seconds. Here the colour picker closes with Escape. On another version it may close with a second click on the colour: the capture says so when it is Escape. `screen: "pages"` is the cut from one part of WordPress to another.
+About 40 seconds. The colour picker closes with Escape. A second column is clicked once to select it before its + works, and the video shows that click. `screen: "pages"` is the cut from one part of WordPress to another.
 
 `flow.mjs`:
 
@@ -164,6 +164,7 @@ export default async function ({ page, snap, openEditor, WP }) {
   await away(page); await snap("left-empty");
   await page.keyboard.type("Weekdays, 8 to 4", { delay: 15 });
   // The second column takes the click itself until it is selected: click the column, then its +
+  await away(page); await snap("left-done", { column: column(1) }, { hover: false });
   await column(1).click({ position: { x: 20, y: 8 } }); await page.waitForTimeout(400);
   await quickInsert(page, snap, plus(1), "Paragraph", "right", { before: "right-plus" });
   await away(page); await snap("right-empty");
@@ -186,7 +187,8 @@ export const steps = [
   { caption: "Add two columns" }, { click: "plus", then: "find-open" }, { type: "columns", at: "search", then: "find" },
   { click: "item", then: "added" }, { click: "close", then: "layouts" }, { click: "two", then: "columns" },
   { caption: "Fill them in" }, { click: "appender", then: "left" }, { click: "item", then: "left-empty" },
-  { type: "Weekdays, 8 to 4", into: ".wp-block-column:nth-child(1) p", canvas: true, then: "right-plus" },
+  { type: "Weekdays, 8 to 4", into: ".wp-block-column:nth-child(1) p", canvas: true, then: "left-done" },
+  { click: "column@0.1,0.3", then: "right-plus" },
   { click: "appender", then: "right" }, { click: "item", then: "right-empty" },
   { type: "Saturdays, 9 to 1", into: ".wp-block-column:nth-child(2) p", canvas: true, then: "done" }, { wait: 1.5 },
 ];

@@ -105,7 +105,9 @@ export async function openPanel(page, heading, { add } = {}) {
 
 // A field in a panel by its label ("Radius", "Width", "Font size"). Panels hold several number boxes, and the first
 // is often not the one you want: the Border panel's first box is the width.
+// It needs await: const radius = await field(await openPanel(page, "Border", { add: "Radius" }), "Radius");
 export async function field(panel, label) {
+  panel = await panel;
   const byLabel = panel.getByRole("spinbutton", { name: new RegExp(label, "i") }).or(panel.getByRole("textbox", { name: new RegExp(label, "i") }));
   if (await byLabel.count()) return byLabel.first();
   const wrap = panel.locator(`[class*="${label.toLowerCase().replace(/\s+/g, "-")}"]`).locator("input").first();
@@ -116,6 +118,7 @@ export async function field(panel, label) {
 // so select everything first, then type. In the scene, type into the same field: it keeps the old value
 // on screen until the first key, as WordPress does.
 export async function fillField(page, field, text, delay = 30) {
+  field = await field;
   await field.click();
   await page.keyboard.press(process.platform === "darwin" ? "Meta+A" : "Control+A");
   await page.keyboard.type(String(text), { delay });
@@ -175,6 +178,7 @@ async function settled(page, scope, most = 15000) {
       let d = null; try { d = f.contentDocument; } catch (e) {}
       if (!d || !d.body) return size(f);
       if (d.readyState !== "complete" || [...d.images].some((i) => !i.complete)) busy = true;
+      if ([...d.querySelectorAll(".components-spinner")].some((n) => n.getClientRects().length)) busy = true;
       return size(f) + ":" + d.body.querySelectorAll("*").length + ":" + d.body.scrollHeight;
     });
     if ([...root.querySelectorAll("img")].some((i) => inView(i) && !i.complete)) busy = true;
@@ -213,8 +217,7 @@ export async function inserterShot(page, snap, name, query, label = query, { bef
 // A colour for the selected block, from its sidebar: `which` is "Text" or "Background", `swatch` the palette
 // name ("Accent 1", "Base"). In 7.x text colour sits in the Typography panel and the background in Background.
 // Snaps `as` with the palette open (places: item, swatch); { before: "name" } also snaps the screen before,
-// with `item` marked, for the click that opens it. The panel may be further down the sidebar: go to that screen with
-// { scroll: "name" } in the scene, and the sidebar is seen scrolling there instead of jumping.
+// with `item` marked, for the click that opens it. The panel may be further down the sidebar: the video scrolls there.
 export async function pickColor(page, snap, which, swatch, as, { before } = {}) {
   const panel = await openPanel(page, which === "Text" ? "Typography" : "Background");
   const item = panel.locator(".block-editor-panel-color-gradient-settings__dropdown").filter({ hasText: /^\s*Color\s*$/ }).first();
@@ -319,6 +322,14 @@ export async function siteEditor(page, WP, path = "/wp-admin/site-editor.php", {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".edit-site-sidebar-navigation-item, .edit-site-layout__sidebar").first().waitFor({ timeout: 90000 });
   await page.waitForTimeout(2000); await page.keyboard.press("Escape").catch(() => {});
+  await previewReady(page);
+}
+
+// The Site Editor draws its preview of the site after the menu is up, and the site's menu and pictures in it after that.
+// Copied before then, the video shows a spinner in the middle of the page.
+async function previewReady(page) {
+  await page.locator("iframe[name=editor-canvas], .edit-site-layout iframe").first().waitFor({ timeout: 30000 }).catch(() => {});
+  await settled(page, ".edit-site-layout, #site-editor, .edit-site", 20000);
 }
 
 // Open the Site Editor's Styles panel. The Site Editor remembers a panel left open last time, and clicking
@@ -329,7 +340,7 @@ export async function openStyles(page, snap, { before } = {}) {
   await item.waitFor({ timeout: 60000 });
   const open = async () => (await page.getByRole("button", { name: "Browse styles" }).count()) || (await page.getByRole("button", { name: /^Colors$/ }).count());
   if (before && snap && !(await open())) { await away(page); await snap(before, { styles: item }, { hover: false }); }
-  if (!(await open())) { await item.click(); await page.waitForTimeout(1800); }
+  if (!(await open())) { await item.click(); await page.waitForTimeout(1800); await previewReady(page); }
   return item;
 }
 
@@ -361,15 +372,11 @@ export async function setPaletteColor(page, snap, name, hex, as = "palette") {
   await page.keyboard.press(process.platform === "darwin" ? "Meta+A" : "Control+A");
   await page.keyboard.type(hex.replace(/^#/, ""), { delay: 30 }); await page.keyboard.press("Tab"); await page.waitForTimeout(700);
   await away(page); await snap(as + "-picked", { swatch: sw, hex: hexBox }, { hover: false });
-  // A second click closes the picker (show it: { click: "swatch", on: "<as>-picked", then: ... }), except where only
-  // Escape does, as in Gutenberg 24.7: the capture says so, and the scene then shows the key
+  // Escape closes the picker on every version tried (a second click on the colour closes it only on some), so the scene
+  // shows the key: { press: "Escape", then: ... } on "<as>-picked"
   const picker = page.locator(".components-popover:visible").filter({ has: page.locator(".components-color-picker") });
-  for (const how of ["swatch", "Escape"]) {
-    if (!(await picker.count())) break;
-    if (how === "Escape") { await hexBox.focus().catch(() => {}); await page.keyboard.press("Escape"); } else await sw.click({ force: true });
-    await page.waitForTimeout(700);
-    if (how === "Escape") console.warn(`  setPaletteColor: here the picker closes with Escape, not a second click. In the scene: { press: "Escape", then: ... } on "${as}-picked"`);
-  }
+  await hexBox.focus().catch(() => {}); await page.keyboard.press("Escape"); await page.waitForTimeout(700);
+  if (await picker.count()) { await sw.click({ force: true }); await page.waitForTimeout(700); console.warn(`  setPaletteColor: here Escape did not close the picker, a second click did. In the scene: { click: "swatch", then: ... } on "${as}-picked"`); }
 }
 
 // The Site Editor saves in two steps: Save, then a panel ("Are you ready to save?") with its own Save.
@@ -536,4 +543,11 @@ export async function removeCategories(page, names = []) {
     for (const c of gone) await wp.apiFetch({ path: `/wp/v2/categories/${c.id}?force=true`, method: "DELETE" });
     return gone.length;
   }, names);
+}
+
+// One post inside a Query Loop, in the editor's canvas or on the front of the site: queryPost(canvas, "Sunday loaf"). Use
+// it, not .first(): the editor keeps a hidden second copy of the post you are working in, and .first() can find that one.
+// Its parts are inside: queryPost(canvas, "Sunday loaf").locator(".wp-block-post-featured-image").
+export function queryPost(canvas, title) {
+  return canvas.locator(".wp-block-post:visible").filter({ hasText: title }).first();
 }

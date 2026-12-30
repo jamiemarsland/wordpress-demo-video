@@ -10,7 +10,8 @@ import { findChrome } from "./chrome.mjs";
 
 const types = { ".html": "text/html", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".woff": "font/woff" };
 
-export async function measure(dir, items, viewport = { width: 1280, height: 720 }) {
+// The copied screens, served from their folder to a browser: work(page, address of a screen by its name)
+async function open(dir, viewport, work) {
   const srv = http.createServer(async (q, r) => {
     const data = await readFile(path.join(dir, path.normalize("/" + decodeURIComponent(q.url.split("?")[0])))).catch(() => null);
     r.writeHead(data ? 200 : 404, { "content-type": types[path.extname(q.url.split("?")[0])] || "application/octet-stream" });
@@ -20,10 +21,36 @@ export async function measure(dir, items, viewport = { width: 1280, height: 720 
   let b;
   try {
     b = await chromium.launch({ executablePath: findChrome() });
-    const page = await b.newPage({ viewport });
+    return await work(await b.newPage({ viewport }), (name) => `http://127.0.0.1:${srv.address().port}/${encodeURIComponent(name)}.html`);
+  } finally { if (b) await b.close(); srv.close(); }
+}
+
+// Where the words are on some screens: { name: [{ x, y, w, h }, ...] }, one box for each line
+export async function textOn(dir, names, viewport = { width: 1280, height: 720 }) {
+  return open(dir, viewport, async (page, address) => {
+    const out = {};
+    for (const name of names) {
+      await page.goto(address(name), { waitUntil: "load" });
+      out[name] = await page.evaluate(async () => {
+        await document.fonts.ready;
+        const boxes = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n; (n = walk.nextNode()); ) {
+          if (!n.data.trim() || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(n.parentElement.tagName) || getComputedStyle(n.parentElement).visibility === "hidden") continue;
+          const r = document.createRange(); r.selectNodeContents(n);
+          for (const q of r.getClientRects()) if (q.width > 1 && q.height > 1 && q.bottom > 0 && q.top < innerHeight) boxes.push({ x: q.left, y: q.top, w: q.width, h: q.height });
+        }
+        return boxes;
+      });
+    }
+    return out;
+  });
+}
+
+export async function measure(dir, items, viewport = { width: 1280, height: 720 }) {
+  return open(dir, viewport, async (page, address) => {
     const out = [];
     for (const it of items) {
-      await page.goto(`http://127.0.0.1:${srv.address().port}/${encodeURIComponent(it.on)}.html`, { waitUntil: "load" });
+      await page.goto(address(it.on), { waitUntil: "load" });
       out.push(await page.evaluate(async ({ sel, canvas, text }) => {
         const f = canvas && (document.querySelector('iframe[name="editor-canvas"]') || document.querySelector("iframe"));
         const doc = canvas ? f && f.contentDocument : document;
@@ -40,5 +67,5 @@ export async function measure(dir, items, viewport = { width: 1280, height: 720 
       }, it));
     }
     return out;
-  } finally { if (b) await b.close(); srv.close(); }
+  });
 }

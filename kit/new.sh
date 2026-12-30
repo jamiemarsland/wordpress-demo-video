@@ -7,8 +7,11 @@ KIT="$(cd "$(dirname "$0")" && pwd)"
 FROM=template; SCENE=editor
 [ "$1" = "--short" ] && { FROM=template-short; SCENE=short; shift; }
 [ -n "$1" ] || { echo "usage: new.sh [--short] <new demo folder>"; exit 1; }
-# An empty folder (made by hand first) is fine; one with anything in it is left alone
-[ -e "$1" ] && [ -n "$(ls -A "$1" 2>/dev/null)" ] && { echo "$1 already exists and is not empty"; exit 1; }
+# A folder made by hand first is fine, also with a blueprint.json, pictures or a log in it. One that already holds
+# a demo, or anything else this would write over, is left alone
+if [ -d "$1" ]; then
+  for f in $(ls -A "$KIT/../$FROM") steps.mjs .kit; do [ -e "$1/$f" ] && { echo "$1 already has a $f in it: pick another folder"; exit 1; }; done
+elif [ -e "$1" ]; then echo "$1 is a file, not a folder"; exit 1; fi
 mkdir -p "$1"
 cp -R "$KIT/../$FROM/." "$1"
 NAME="$(basename "$1")"

@@ -61,6 +61,7 @@ install software for them without asking.
    For a vertical Short, use `new.sh --short <new demo folder>` and read
    `references/shorts.md`.
 
+   A folder you made first is fine, with a `blueprint.json` or pictures in it.
    The new folder is the "write and publish a post" demo, complete. The first
    time the kit is used on a machine, run `kit/make.sh` on it once, unchanged,
    to prove the setup works. After that, skip this: it costs a full copy and
@@ -144,7 +145,8 @@ install software for them without asking.
 
    **To show a setting and what it changes, zoom on both**:
    `{ zoom: ["overlay", "cap"], seconds: 3.5 }` goes in as close as it can with
-   both in the picture. Mark both on the same screen. For a large one, name the
+   both in the picture, and keeps a sidebar setting's label and its other choices
+   in too. Mark both on the same screen. For a large one, name the
    part that changes: `"photo@0.7,0.9"`. If they are too far apart the camera
    stays still, and the run says so. `on:` may name any copied screen, also one
    not shown yet: use it when the place is marked only there.
@@ -156,7 +158,7 @@ install software for them without asking.
    `steps.mjs` can also set the cards' words:
    `export const card = { title: "…", kicker: "…", end: "Your turn." };`
    (apostrophes are fine). Write the length as `"WordPress in {seconds}
-   seconds"`: it is filled in with the real one, rounded up to the next 5. A
+   seconds"`: it is filled in with the real one, to the nearest 5. A
    number written by hand that is more than 5 out stops the run before the
    render. When the person gives a maximum length, add
    `export const limit = 40;` and a longer video stops there too. To see the
@@ -178,8 +180,15 @@ install software for them without asking.
    `stay: true`. An `into:`
    that matches nothing stops the run.
 
-   Two more steps: `{ scroll: "name" }` scrolls the sidebar from how it is to
-   how it is on that screen, so it doesn't jump. `{ press: "Enter", then:
+   **The sidebar never jumps.** When a screen was copied with its sidebar
+   further down than the one before (a setting below the edge), the video shows
+   it arriving where it was and then scrolling, by itself. No extra snap is
+   needed. `{ scroll: "name" }` does the same as a step of its own.
+
+   When the front of the site appears and nothing moves the pointer next, it
+   moves off any words it was left on. A caption stays for at least 1.6 s.
+
+   One more step: `{ press: "Enter", then:
    "name" }` shows the key by the pointer, for a step done with a key.
 
    An opening title fits on one line up to about 33 characters, two up to about
@@ -205,9 +214,9 @@ install software for them without asking.
    screen on for under half a second (it reads as flicker), anything that
    changes and changes back, judder, and loudness. Fix every flash. Look at
    each blink: a pointer passing is fine, text or a panel is not. Changes
-   while the camera zooms (the picture sliding past) are left out by
-   themselves when the scene came from `steps.mjs`, which writes the zoom
-   times to `.camera-moves.json`; the audit says how many it left out.
+   while the camera zooms or the sidebar scrolls, and the mark of a click or
+   key, are left out by themselves when the scene came from `steps.mjs`, which
+   writes them to `.camera-moves.json`; the audit says how many it left out.
 
 7. **Look before you reply.** `npx hyperframes snapshot --at <seconds>` in the
    demo folder at every moment you changed, and read the frames. A passing
@@ -235,7 +244,8 @@ install software for them without asking.
   The capture warns if the address is still in a copy. Give the site a believable name and author with
   `openEditor(path, { site, user })`.
 - **Giving the flow a new name.** `name` in `flow.mjs` is the folder the
-  screens are copied to. Change it and three things must change with it: the
+  screens are copied to. With a `steps.mjs`, change it freely: the rest follows.
+  In a scene written by hand three things must change with it: the
   `states.js` path in `index.html`, every `<iframe src>` in the scene, and
   `window.__captured["..."]` in the scene. `make.sh` stops and says so if
   they do not match.
@@ -304,9 +314,12 @@ install software for them without asking.
   something a real user would see at that step.
 - **Pictures the demo needs go in as setup.** A gallery, image or cover demo
   needs media in the library before the first snap. Ask the person for the
-  pictures they want shown. If they have none, upload simple stand-ins in the
-  flow (drawn or plain coloured, never downloaded from the web) and say in
-  your report that the pictures are stand-ins. Setup steps are not snapped.
+  pictures they want shown. If they have none, draw stand-ins (never download
+  any): `node <this skill>/kit/picture.mjs <demo folder> coffee plant` writes
+  `coffee.png` and `plant.png`, 1600x900. It has `bread`, `coffee`, `jam`,
+  `plant`, `hills` and `books`, or `all`, and turns an SVG of your own into a
+  PNG (`picture.mjs <folder> mine.svg`). Upload them in the flow and say in
+  your report that they are stand-ins. Setup steps are not snapped.
   **Use wide pictures** (about 16:9) for anything shown in the editor. The
   copies are 1280x720, and a tall or square photo fills the canvas, so its
   caption, an overlay or the next block ends up below the bottom edge. When
@@ -348,8 +361,15 @@ install software for them without asking.
   In the scene, type into that field as usual: it shows the old value until
   the first key. A copy taken with `hover: false` has no focus ring; to show
   the field as clicked into, call `wear(node, "focus")` on it in the scene.
-  `openPanel` scrolls the sidebar: snap before and after it, and go to the
-  second with `{ scroll: "name" }` so the scroll is seen.
+- **A list of posts (Query Loop)** in the editor holds a hidden second copy of
+  one post, and `.first()` can land on it: the click then waits for something
+  that never shows. Find a post by its title with `queryPost(canvas, "Sunday
+  loaf")` and look inside that:
+  `queryPost(canvas, "Sunday loaf").locator(".wp-block-post-featured-image")`.
+  Setup can put the list on a page as block markup with `ensurePost`.
+- **Enter after a heading starts a paragraph**, in a column or group too:
+  `quickInsert` the Heading, type it, press Enter, type the paragraph. Snap
+  after each. In the scene, `{ press: "Enter", then: "..." }`.
 - **Use the helpers before writing your own selectors**: the table is below,
   under "Helpers".
 - A flow can return data for the scene (see `examples/guided-prototype/flow.mjs`,
@@ -358,7 +378,7 @@ install software for them without asking.
 ## Helpers
 
 In `kit/helpers.mjs`, tested on WordPress 7.2 and Gutenberg 24.7. Each does a
-real step. A new demo has a link to the kit:
+real step. **Put `await` before every one** except `queryPost`. A new demo has a link to the kit:
 `import { away, uploadMedia } from "./.kit/helpers.mjs";`. The table is all you
 need: no need to read the code. For anything not here, take the selectors from
 `make.sh --explore`. `<as>` is the name you pass.
@@ -380,22 +400,22 @@ places in brackets.
 | `tickCategory(page, snap, "Recipes", as)`: Post tab, down to Categories, tick it | `<as>-before` (`postTab`), `<as>-tab`, `<as>-panel` (`panel`), `<as>-open` (`box`), `<as>` (`box`, `publish`) |
 | `addCategory(page, WP, snap, "Recipes", as)`: a new category on its own screen, added with Enter | `<as>-posts` (`categories`), `<as>-form` (`name`), `<as>-typed` (`name`), `<as>` (`row`, `addPost`) |
 | `openStyles(page, snap, { before })`: the Site Editor's Styles | `before` (`styles`) |
-| `setPaletteColor(page, snap, "Accent 1", "#E5482D", as)`: after `openStyles` | `<as>-colors` (`colors`), `<as>-palette` (`edit`), `<as>-swatches` (`swatch`), `<as>-picker` (`swatch`, `hex`: type here, without `start`), `<as>-picked` (`swatch`, `hex`). The capture says when Escape, not `swatch`, closes the picker |
+| `setPaletteColor(page, snap, "Accent 1", "#E5482D", as)`: after `openStyles` | `<as>-colors` (`colors`), `<as>-palette` (`edit`), `<as>-swatches` (`swatch`), `<as>-picker` (`swatch`, `hex`: type here, without `start`), `<as>-picked` (`swatch`, `hex`). Escape closes the picker: `{ press: "Escape", then: "..." }` |
 | `saveSiteEditor(page, snap, as)`: Save, then the panel that asks again | `<as>-before` (`save`), `<as>-review` (`save`, `confirm`), `<as>-saved` (`notice`) |
 | `frontPage(page, snap, url, as, places, y, { toolbar })`: the site as a visitor sees it, pictures loaded, admin toolbar hidden unless `toolbar: true` | `<as>` (your places) |
 
 A step that clicks needs that place on the screen *before* the click: that is
-what `{ before: "name" }` is for. After `pickColor` or `tickCategory` has
-scrolled the sidebar, go to that screen with `{ scroll: "name" }`.
+what `{ before: "name" }` is for.
 
 **Places and fields, not snapped**
 
 | Helper | What it does |
 | --- | --- |
 | `away(page)` | Moves the mouse where it leaves no hover look. Call it before a snap |
-| `openPanel(page, "Border", { add: "Radius" })` | A sidebar panel by its heading, scrolled into view. `add` turns on a setting it hides |
-| `field(panel, "Radius")` | A box in a panel by its label (the Border panel's first box is the width) |
-| `fillField(page, field, text)` | Types over what a field already holds |
+| `const border = await openPanel(page, "Border", { add: "Radius" })` | A sidebar panel by its heading, scrolled into view. `add` turns on a setting it hides |
+| `const radius = await field(border, "Radius")` | A box in a panel by its label (the Border panel's first box is the width). Then `snap("border", { radius })` |
+| `await fillField(page, radius, "24")` | Types over what a field already holds. In the scene: `{ click: "radius" }, { type: "24", at: "radius", then: "rounded" }` |
+| `queryPost(canvas, "Sunday loaf")` | One post in a Query Loop, the visible one |
 | `steadyToolbar(page)` | Hides the floating block toolbar; `steadyToolbar(page, false)` shows it again |
 
 **Setup, not shown.** All are safe to run twice. Those marked * need an editor

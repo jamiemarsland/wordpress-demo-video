@@ -32,15 +32,18 @@
 // after where the words will end, unless it is on that block already and clear of the words; stay: true leaves it where it is.
 // Typing that follows a zoom waits until the camera is there.
 // steps.mjs can also export `card = { title, kicker, end }`: the words on the opening and closing cards.
-// "{seconds}" in the kicker is filled in with the video's real length, rounded up to the next 5: write
+// "{seconds}" in the kicker is filled in with the video's real length, to the nearest 5: write
 // "WordPress in {seconds} seconds". A number written by hand that is more than 5 out stops the run before the render.
 // `export const limit = 40` stops it when the video is longer than that many seconds.
 // A place is a name given to snap() in the flow; add @fx,fy to aim inside it ("styles@0.8,0.5").
-// Times are worked out so no screen shows for under 0.6 s and the pointer never jumps.
+// Times are worked out so no screen shows for under 0.6 s, no caption for under 1.6 s, and the pointer never jumps.
+// Two things are put right by themselves: a screen copied with its sidebar scrolled further down than the one before
+// it is shown scrolling there (no { scroll } needed), and on the front of the site the pointer moves off any words it
+// was left on by the last click.
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { measure } from "./measure.mjs";
+import { measure, textOn } from "./measure.mjs";
 
 const dir = path.resolve(process.argv[2] || ".");
 const flowName = (fs.readFileSync(path.join(dir, "flow.mjs"), "utf8").match(/export const name\s*=\s*["']([^"']+)/) || [])[1];
@@ -74,6 +77,15 @@ const textSteps = steps.filter((s) => s.type !== undefined && s.into);
     if (!got[k]) problems.push(`nothing on screen "${list[i].on}" matches into: "${s.into}"${s.canvas ? " in the writing area" : " (text in the writing area needs canvas: true)"}`);
   });
 }
+// How far each screen's sidebar was scrolled when it was copied (null: it has no sidebar)
+const sidebar = Object.fromEntries(ST.states.map((s) => {
+  const tag = copied(s.name).replace(/srcdoc="[^"]*"/g, "").match(/<div(?=[^>]*class="[^"]*interface-complementary-area[ "])(?:[^>"]|"[^"]*")*>/);
+  return [s.name, tag ? Number((tag[0].match(/data-scroll-top="([\d.]+)"/) || [])[1] || 0) : null];
+}));
+// The front of the site (not wp-admin): where its words are, so the pointer is not left on them
+const isFront = (name) => { const b = copied(name).match(/<body(?:[^>"]|"[^"]*")*>/); return !!b && !/\bwp-admin\b/.test(b[0]); };
+const fronts = ST.states.map((s) => s.name).filter(isFront);
+const frontWords = fronts.length ? await textOn(path.dirname(statesFile), fronts, view).catch(() => ({})) : {};
 // How WordPress sits in the picture and how strong the zooms are, as index.html sets them
 const setup = (() => { try { return JSON.parse((fs.readFileSync(path.join(dir, "index.html"), "utf8").match(/data-variable-values='([^']*)'/) || [])[1] || "{}"); } catch (e) { return {}; } })();
 const FRAME = setup.frame === "selected" ? { x: 250, y: 62, k: 0.74 } : { x: 163, y: 30, k: 0.83 }, SEEN = 940;
@@ -85,7 +97,7 @@ const seen = (cx, cy, scale) => {
   const ux = (v) => (v - FRAME.x) / FRAME.k / 1.5, uy = (v) => (v - FRAME.y) / FRAME.k / 1.5;
   return { l: ux(-x / s), r: ux((1920 - x) / s), t: uy(-y / s), b: uy((SEEN - y) / s) };
 };
-const keysPressed = [], scrolls = [], happens = []; // happens: what must be in view, and when
+const keysPressed = [], scrolls = [], settles = [], happens = []; // happens: what must be in view, and when
 
 let cur = intro + 0.4, screen = ST.states[0].name, shownAt = 0, pos = { x: 1010, y: 720 }, P0 = pos;
 const shows = [[0, screen]], moves = [], clicks = [], types = [], zooms = [], captions = [];
@@ -94,11 +106,18 @@ const place = (on, key) => {
   if (!MK[on]) problems.push(`no screen "${on}"`); else if (!MK[on][k]) problems.push(`no place "${k}" on screen "${on}" (give it to snap() in the flow)`);
   return { on, k, fx, fy };
 };
-const show = (s, t) => {
+const show = (s, t, scrolling) => {
   if (!MK[s]) { problems.push(`no screen "${s}"`); return t; }
   // never cut away from a screen before it has been seen for 0.6 s
   if (t - shownAt < 0.6 && s !== screen) t = shownAt + 0.6;
-  shows.push([+t.toFixed(2), s]); screen = s; shownAt = t; return t;
+  const was = screen;
+  shows.push([+t.toFixed(2), s]); screen = s; shownAt = t;
+  // The sidebar is further down on this screen than on the last: a person sees it scroll, so show that, not a jump
+  if (!scrolling && s !== was && sidebar[was] !== null && sidebar[s] !== null && sidebar[s] - sidebar[was] > 24) {
+    settles.push([s, +(t + 0.35).toFixed(2), +(t + 1.05).toFixed(2), sidebar[was], +t.toFixed(2)]);
+    return t + 1.05;
+  }
+  return t;
 };
 // A step whose place is outside the picture during a zoom waits until the camera is back out
 const waitForCamera = (q, what) => {
@@ -116,9 +135,25 @@ const glideTo = (p, start) => {
   moves.push([+start.toFixed(2), +dur.toFixed(2), p]); pos = to; return start + dur;
 };
 
-for (const s of steps) {
+// The front of the site has just appeared under a pointer that nothing moves next: off the words, to the nearest clear spot
+const offTheWords = (i) => {
+  const boxes = frontWords[screen];
+  if (!boxes) return;
+  const next = steps.slice(i + 1).find((s) => s.caption === undefined);
+  if (next && (next.click || next.point || next.type !== undefined)) return;
+  const x = pos.x / 1.5, y = pos.y / 1.5;
+  const clear = (x, y) => x > 8 && y > 8 && x < view.width - 24 && y < view.height - 32 && !boxes.some((b) => x + 20 > b.x && x - 4 < b.x + b.w && y + 28 > b.y && y - 4 < b.y + b.h);
+  if (clear(x, y)) return;
+  for (let r = 16; r < 900; r += 12) for (let k = 0; k < 24; k++) {
+    const a = (k / 24) * 2 * Math.PI, nx = x + r * Math.cos(a), ny = y + r * Math.sin(a);
+    if (clear(nx, ny)) { cur = Math.max(cur, glideTo({ on: null, k: +nx.toFixed(1), fx: +ny.toFixed(1) }, Math.max(cur, shownAt + 0.35))); return; }
+  }
+};
+
+for (const [i, s] of steps.entries()) {
+  const before = shows.length;
   if (s.screen) cur = show(s.screen, cur);
-  else if (s.caption !== undefined) { if (captions.length) captions[captions.length - 1][2] = cur; captions.push([s.caption, cur, null]); cur += 0.3; }
+  else if (s.caption !== undefined) { if (captions.length) cur = Math.max(cur, captions[captions.length - 1][1] + 1.6); if (captions.length) captions[captions.length - 1][2] = cur; captions.push([s.caption, cur, null]); cur += 0.3; }
   else if (s.click || s.point) {
     const on = s.on || screen; if (on !== screen) cur = show(on, cur);
     const target = place(on, s.click || s.point);
@@ -170,7 +205,9 @@ for (const s of steps) {
     let p, scale = s.scale || 1.4;
     if (Array.isArray(s.zoom)) {
       // Several places: the camera goes in as far as it can with all of them in the picture
-      const boxes = s.zoom.map((z) => { const q = place(on, z), m = MK[on]?.[q.k]; if (!m) return null; const c = spotOf(q); return String(z).includes("@") ? { l: c.x - 24, r: c.x + 24, t: c.y - 24, b: c.y + 24 } : { l: m.x, r: m.x + m.w, t: m.y, b: m.y + m.h }; }).filter(Boolean);
+      const boxes = s.zoom.map((z) => { const q = place(on, z), m = MK[on]?.[q.k]; if (!m) return null; const c = spotOf(q); if (String(z).includes("@")) return { l: c.x - 24, r: c.x + 24, t: c.y - 24, b: c.y + 24 };
+        // A setting brings its label and its other choices with it (row, measured by the capture)
+        const w = m.row || m; return { l: Math.min(m.x, w.x), r: Math.max(m.x + m.w, w.x + w.w), t: Math.min(m.y, w.y), b: Math.max(m.y + m.h, w.y + w.h) }; }).filter(Boolean);
       if (!boxes.length) continue;
       const l = Math.max(0, Math.min(...boxes.map((b) => b.l)) - 16), r = Math.min(view.width, Math.max(...boxes.map((b) => b.r)) + 16);
       const t = Math.max(0, Math.min(...boxes.map((b) => b.t)) - 16), b = Math.min(view.height, Math.max(...boxes.map((b) => b.b)) + 16);
@@ -192,13 +229,14 @@ for (const s of steps) {
     if (cur - shownAt < 0.6) cur = shownAt + 0.6;
     const secs = s.seconds || 0.7;
     scrolls.push([screen, s.scroll, +cur.toFixed(2), +(cur + secs).toFixed(2)]);
-    cur = show(s.scroll, cur + secs) + 0.35;
+    cur = show(s.scroll, cur + secs, true) + 0.35;
   } else if (s.press) {
     keysPressed.push([String(s.press), +cur.toFixed(2), +(cur + 0.9).toFixed(2), Math.round(pos.x), Math.round(pos.y)]);
     cur += 0.45;
     if (s.then) cur = show(s.then, cur) + 0.6; else cur += 0.5;
   } else if (s.wait) cur += s.wait;
   else problems.push("not a step: " + JSON.stringify(s));
+  if (shows.length > before) offTheWords(i);
 }
 const OUTRO = +(Math.max(cur, ...zooms.map((z) => z[3])) + 1.2).toFixed(2), END = +(OUTRO + 2.7).toFixed(2);
 if (captions.length) captions[captions.length - 1][2] = OUTRO - 0.2;
@@ -218,7 +256,7 @@ if (notes.length) console.log("Worth a look in steps.mjs:\n  " + [...new Set(not
 // The length, before anything is rendered: over the limit, or not what the opening card says
 const tooLong = [];
 if (limit && END > limit) tooLong.push(`The video would be ${END} s, over the ${limit} s limit in steps.mjs. Cut a step or shorten the waits, zooms and typing (seconds:).`);
-if (card.kicker) card.kicker = String(card.kicker).replace(/\{seconds\}/g, String(Math.ceil(END / 5) * 5));
+if (card.kicker) card.kicker = String(card.kicker).replace(/\{seconds\}/g, String(Math.max(5, Math.round(END / 5) * 5)));
 const said = (String(card.kicker || "").match(/\bin (\d+) ?(?:seconds|secs|s)\b/i) || [])[1];
 if (said && Math.abs(END - said) > 5) tooLong.push(`The opening card says "${card.kicker}" but the video would be ${END} s. Write "{seconds}" in place of the number and it is filled in.`);
 if (tooLong.length) { console.error(tooLong.join("\n") + "\nNothing was rendered. The screens are fine: change steps.mjs, then run make.sh --scene."); process.exit(1); }
@@ -238,7 +276,7 @@ tpl = tpl.replace(/window\.__captured\.[\w$]+|window\.__captured\["[^"]+"\]/g, `
 tpl = tpl.replace(/(id="rs-view" class="clip" data-start="0" data-duration=")[\d.]+/, `$1${END}`);
 const A = tpl.indexOf("      /* ── The demo"), B = tpl.indexOf("      tl.to({}, { duration: 0.01 }, T.end - 0.01);");
 if (A < 0 || B < 0) { console.error("The scene has no /* ── The demo ... */ section to replace (it must start from the template)."); process.exit(1); }
-const D = { shows, moves: moves.map(([t, d, p]) => [t, d, p.on, p.k, p.fx, p.fy]), scrolls, pressed: keysPressed, clicks: clicks.map(([t, p]) => [t, p.on, p.k, p.fx, p.fy]), types, zooms: zooms.map(([p, s, a, b]) => [p.on, p.k, p.fx, p.fy, s, a, b]), captions, P0 };
+const D = { shows, moves: moves.map(([t, d, p]) => [t, d, p.on, p.k, p.fx, p.fy]), scrolls, settles, pressed: keysPressed, clicks: clicks.map(([t, p]) => [t, p.on, p.k, p.fx, p.fy]), types, zooms: zooms.map(([p, s, a, b]) => [p.on, p.k, p.fx, p.fy, s, a, b]), captions, P0 };
 const story = `      /* ── The demo: written by kit/steps.mjs from steps.mjs. Edit steps.mjs and run it again, not this ── */
       const D = ${JSON.stringify(D)};
       const INTRO = ${intro};
@@ -297,6 +335,18 @@ const story = `      /* ── The demo: written by kit/steps.mjs from steps.mjs
           const during = t >= a && t < b + 0.3;
           for (const f of s.found) for (const [c, was, moves] of f.kids) if (moves) c.style.translate = during ? "0px " + -(f.a + (f.b - f.a) * e) + "px" : was;
         }
+        // A screen that arrived with its sidebar further down starts where the last one was, then scrolls
+        for (const s of D.settles) {
+          const [on, a, b, top, shown] = s;
+          if (!s.found) {
+            const d = page(on), n = d && d.querySelector(".interface-complementary-area[data-scroll-top]"); if (!n) continue;
+            s.found = { to: Number(n.getAttribute("data-scroll-top")), kids: [...n.children].filter((c) => c.style.translate).map((c) => [c, c.style.translate]) };
+          }
+          if (t < shown || t >= b + 0.3) { if (s.moved) for (const [c, was] of s.found.kids) c.style.translate = was; s.moved = false; continue; }
+          const p = Math.max(0, Math.min(1, (t - a) / (b - a))), e = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);
+          for (const [c] of s.found.kids) c.style.translate = "0px " + -(top + (s.found.to - top) * e) + "px";
+          s.moved = true;
+        }
         const k1 = D.pressed.find(([, a, b]) => t >= a && t < b);
         cap.style.opacity = k1 ? String(Math.min(1, (t - k1[1]) / 0.12, (k1[2] - t) / 0.2)) : "0";
         if (k1) { label(cap, k1[0]); cap.style.left = k1[3] + 34 + "px"; cap.style.top = k1[4] + 26 + "px"; cap.style.scale = String(t - k1[1] > 0.15 && t - k1[1] < 0.35 ? 0.94 : 1); }
@@ -347,9 +397,23 @@ for (const [key, id, el] of [["title", "videoTitle", "rs-intro-title"], ["kicker
   tpl = tpl.replace(new RegExp(`(<h1 id="${el}">|<p id="${el}">)[^<]*`), `$1${v.replace(/&/g, "&amp;").replace(/</g, "&lt;")}`);
 }
 fs.writeFileSync(sceneFile, tpl);
-// When the camera moves, for the audit: everything sliding during a zoom is motion, not a blink.
+// What moves on purpose, for the audit: the camera, a sidebar scrolling, and each click or key press (where it is in the
+// picture). None of those is a blink.
 // Each zoom moves twice, in at its start and out at its end; a slower zoom level stretches a 0.9 s move to 1.2 s.
-fs.writeFileSync(path.join(dir, ".camera-moves.json"), JSON.stringify(zooms.flatMap((z) => [[z[2], +(z[2] + 1.3).toFixed(2)], [z[3], +(z[3] + 1.3).toFixed(2)]])) + "\n");
+const inPicture = (t, q) => {
+  const X = FRAME.x + q.x * 1.5 * FRAME.k, Y = FRAME.y + q.y * 1.5 * FRAME.k;
+  const z = far ? zooms.find((z) => t >= z[2] && t < z[3]) : null;
+  if (!z) return [t, Math.round(X), Math.round(Y)];
+  const c = spotOf(z[0]), k = 1 + (z[1] - 1) * far, cx = FRAME.x + c.x * 1.5 * FRAME.k, cy = FRAME.y + c.y * 1.5 * FRAME.k;
+  const x = Math.min(0, Math.max(1920 * (1 - k), 960 - cx * k)), y = Math.min(0, Math.max(SEEN * (1 - k), SEEN / 2 - cy * k));
+  return [t, Math.round(X * k + x), Math.round(Y * k + y)];
+};
+fs.writeFileSync(path.join(dir, ".camera-moves.json"), JSON.stringify({
+  camera: zooms.flatMap((z) => [[z[2], +(z[2] + 1.3).toFixed(2)], [z[3], +(z[3] + 1.3).toFixed(2)]]),
+  scrolls: [...scrolls.map(([, , a, b]) => [a, b]), ...settles.map(([, a, b]) => [a, b])],
+  // a key cap dips as it is pressed, beside the pointer: the same thing
+  clicks: [...clicks.map(([t, p]) => inPicture(t, spotOf(p))), ...keysPressed.map(([, a, , x, y]) => inPicture(a, { x: (x + 110) / 1.5, y: (y + 50) / 1.5 }))],
+}) + "\n");
 // The video's length, in the root too
 const ixFile = path.join(dir, "index.html");
 let ix = fs.readFileSync(ixFile, "utf8");

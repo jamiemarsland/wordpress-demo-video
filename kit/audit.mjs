@@ -17,12 +17,17 @@ const framesDir = process.argv.includes("--frames") ? process.argv[process.argv.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 if (!file || !existsSync(file)) { console.error("usage: audit.mjs <video.mp4> [--json] [--frames dir] [--camera moves.json]"); process.exit(1); }
-// When the camera zooms: steps.mjs writes .camera-moves.json ([[start, end], ...] in seconds) beside steps.mjs.
+// What moves on purpose: steps.mjs writes .camera-moves.json beside steps.mjs, { camera: [[start, end], ...], scrolls: the
+// same, clicks: [[time, x, y], ...] in the 1920x1080 picture } (an older one is only the list of camera moves).
 // Something changing and changing back inside one of those is the picture sliding past as the camera moves, not a blink.
 const camFile = process.argv.includes("--camera") ? process.argv[process.argv.indexOf("--camera") + 1] : path.join(path.dirname(path.resolve(file)), ".camera-moves.json");
-let cameraMoves = [];
-try { cameraMoves = JSON.parse(readFileSync(camFile, "utf8")); } catch (e) {}
+let moves = { camera: [], scrolls: [], clicks: [] };
+try { const m = JSON.parse(readFileSync(camFile, "utf8")); moves = Array.isArray(m) ? { ...moves, camera: m } : { ...moves, ...m }; } catch (e) {}
+const cameraMoves = moves.camera;
 const duringCamera = (t) => cameraMoves.some(([a, b]) => t >= a - 0.1 && t <= b);
+const duringScroll = (t) => moves.scrolls.some(([a, b]) => t >= a - 0.1 && t <= b + 0.1);
+// The ripple of a click (0.5 s, 140 px across, closer when zoomed in): all that changes is right where it was clicked
+const isRipple = (t, spots) => moves.clicks.some(([a, x, y]) => t >= a - 0.1 && t <= a + 0.6 && spots.every(([l, u]) => Math.abs(l + 60 - x) <= 170 && Math.abs(u + 60 - y) <= 170));
 
 const W = 320, H = 180, FPS = 30, TW = 20, TH = 20; // 16 x 9 tiles, so a line of text is not lost in a whole frame
 const frames = await new Promise((resolve, reject) => {
@@ -51,7 +56,7 @@ for (let k = 1; k < cuts.length; k++) {
   // a dissolve spreads one change over a few frames; ignore cuts that close together
   // a scroll or a camera move is a run of changes: only a lone short screen between two calm ones is a flash
   const before = k >= 2 ? (cuts[k - 1] - cuts[k - 2]) / FPS : 9, after = k + 1 < cuts.length ? (cuts[k + 1] - cuts[k]) / FPS : 9;
-  if (gap >= 0.2 && gap < 0.5 && before >= 0.5 && after >= 0.5) flashes.push({ at: +(cuts[k - 1] / FPS).toFixed(2), seconds: +gap.toFixed(2) });
+  if (gap >= 0.2 && gap < 0.5 && before >= 0.5 && after >= 0.5) (duringCamera(cuts[k - 1] / FPS) || duringScroll(cuts[k - 1] / FPS) ? [] : flashes).push({ at: +(cuts[k - 1] / FPS).toFixed(2), seconds: +gap.toFixed(2) });
 }
 
 // 2. Blinks: part of the picture changes, then goes back to how it was within 10 frames
@@ -63,16 +68,18 @@ for (let i = 1; i < frames.length - 2; i++) {
   if (whole(d1) > 0.06) continue;
   for (let k = 2; k <= 10 && i + k < frames.length; k++) {
     const back = tiles(frames[i - 1], frames[i + k]);
-    let hit = -1;
-    for (let j = 0; j < d1.length; j++) if (d1[j] > 0.12 && back[j] < 0.2 * d1[j]) { hit = j; break; }
-    if (hit >= 0) { const x = (hit % 16) * 120, y = Math.floor(hit / 16) * 120; blinks.push({ at: +(i / FPS).toFixed(2), frames: k, where: `x ${x}-${x + 120}, y ${y}-${y + 120} (of 1920x1080)`, box: [x, y] }); break; }
+    const hits = [];
+    for (let j = 0; j < d1.length; j++) if (d1[j] > 0.12 && back[j] < 0.2 * d1[j]) hits.push(j);
+    if (hits.length) { const hit = hits[0], x = (hit % 16) * 120, y = Math.floor(hit / 16) * 120; blinks.push({ at: +(i / FPS).toFixed(2), frames: k, where: `x ${x}-${x + 120}, y ${y}-${y + 120} (of 1920x1080)`, box: [x, y], spots: hits.map((h) => [(h % 16) * 120, Math.floor(h / 16) * 120]) }); break; }
   }
 }
 // A pointer passing over something also changes it and changes it back; keep the larger ones, merged
 const merged = [];
-let cameraBlinks = 0;
+let cameraBlinks = 0, meant = 0;
 for (const b of blinks) {
   if (duringCamera(b.at)) { cameraBlinks++; continue; }
+  if (duringScroll(b.at) || isRipple(b.at, b.spots)) { meant++; continue; }
+  delete b.spots;
   if (!merged.length || b.at - merged[merged.length - 1].at > 0.6) merged.push(b);
 }
 
@@ -94,12 +101,13 @@ if (framesDir) {
     try { execFileSync("ffmpeg", ["-v", "error", "-y", "-ss", String(Math.max(0, b.at - 0.04)), "-i", file, "-vf", `fps=${FPS},scale=1920:1080,crop=480:360:${cx}:${cy},select='eq(n\\,0)+eq(n\\,2)+eq(n\\,${b.frames + 1})',tile=3x1`, "-frames:v", "1", out]); b.picture = out; } catch (e) {}
   }
 }
-const result = { seconds: +(frames.length / FPS).toFixed(1), cuts: cuts.length, flashes, blinks: merged, cameraMoves: cameraMoves.length, changesDuringCamera: cameraBlinks, judder: /JUDDER/.test(judder) ? judder : "none", loudness };
+const result = { seconds: +(frames.length / FPS).toFixed(1), cuts: cuts.length, flashes, blinks: merged, cameraMoves: cameraMoves.length, changesDuringCamera: cameraBlinks, scrollsAndRipples: meant, judder: /JUDDER/.test(judder) ? judder : "none", loudness };
 if (asJson) { console.log(JSON.stringify(result, null, 1)); process.exit(0); }
 console.log(`${file}: ${result.seconds} s, ${result.cuts} big changes of picture (a quick dissolve between two similar screens is not counted)`);
 console.log(flashes.length ? `FLASHES (a screen on for under half a second; hold it longer or leave it out):\n` + flashes.map((f) => `  ${f.at}s for ${f.seconds}s`).join("\n") : "Flashes: none");
 console.log(merged.length ? `BLINKS (something changes and changes back; look at each, a pointer passing is fine, text or a panel is not):\n` + merged.map((b) => `  ${b.at}s for ${b.frames} frames, ${b.where}${b.picture ? "  " + b.picture : ""}`).join("\n") + (framesDir ? "" : "\n  (add --frames <folder> to save a picture of each: before, during, after)") : "Blinks: none");
 if (cameraMoves.length) console.log(`  (left out: ${cameraBlinks ? cameraBlinks + " changes" : "nothing"} during the ${cameraMoves.length} camera moves, where the picture slides as the camera zooms)`);
-else console.log("  (no .camera-moves.json beside the video: a camera zoom can show up as a blink. steps.mjs writes it)");
+if (meant) console.log(`  (left out: ${meant} change${meant > 1 ? "s" : ""} that ${meant > 1 ? "are" : "is"} a sidebar scrolling or the mark of a click or key)`);
+if (!existsSync(camFile)) console.log("  (no .camera-moves.json beside the video: a camera zoom can show up as a blink. steps.mjs writes it)");
 console.log(result.judder === "none" ? "Judder: none" : result.judder);
 console.log(loudness ? `Loudness: ${loudness.lufs} LUFS, peak ${loudness.truePeak} dB (aim for about -16 to -18, peak under -1)` : "Loudness: no sound");

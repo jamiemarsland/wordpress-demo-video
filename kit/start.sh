@@ -18,7 +18,8 @@ try() { # try <package> [npx options]: runs until stopped. Returns 1 only if it 
   local up=""
   while kill -0 "$CHILD" 2>/dev/null; do [ -z "$up" ] && answers && { up=1; echo "up $$" > "$NOTE"; }; sleep 2; done
   wait "$CHILD"; CHILD=""
-  [ -n "$up" ]
+  # It can answer for a moment and still fail before WordPress is ready: that counts as never having come up
+  [ -n "$up" ] && grep -q "Ready!" "$LOG"
 }
 MORE=("$@")
 PKG=@wp-playground/cli
