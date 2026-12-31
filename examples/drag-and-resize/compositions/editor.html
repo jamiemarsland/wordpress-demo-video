@@ -24,6 +24,8 @@
     }
     /* Screens were copied at 1280x720 and are shown at 150%, like a zoomed browser. */
     #rs-stage {
+      /* Not quite solid: Chrome skips drawing what is behind a solid layer, and the window's rounded corner turns black in a zoom */
+      opacity: 0.999;
       position: absolute;
       left: 0;
       top: 0;

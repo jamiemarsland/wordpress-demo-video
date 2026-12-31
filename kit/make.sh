@@ -14,6 +14,9 @@ KIT="$(cd "$(dirname "$0")" && pwd)"
 ONLY_CAPTURE=""; ONLY_SCENE=""; EXPLORE_ONLY=""; [ "$1" = "--explore" ] && { EXPLORE_ONLY=1; shift; }; [ "$1" = "--capture" ] && { ONLY_CAPTURE=1; shift; }; [ "$1" = "--scene" ] && { ONLY_SCENE=1; shift; }
 PROJECT="$(cd "$1" 2>/dev/null && pwd)" || { echo "usage: make.sh <demo folder>"; exit 1; }
 [ -f "$PROJECT/flow.mjs" ] || { echo "No flow.mjs in $PROJECT"; exit 1; }
+# Look for room on the disk before anything else: exploring and copying go on with a warning, a render stops here
+. "$KIT/disk.sh"
+if low_disk "$PROJECT" "${TMPDIR:-/tmp}"; then [ -n "$ONLY_CAPTURE$EXPLORE_ONLY" ] || { echo "Free some space and run this again."; exit 1; }; fi
 WP="${WP_URL:-http://127.0.0.1:${PORT:-9400}}"
 export WP_URL="$WP" # capture.mjs reads WP_URL
 if [ -n "$ONLY_SCENE" ]; then :
@@ -50,15 +53,6 @@ if [ -n "$EXPLORE_ONLY" ]; then
   echo "What is on each screen: $PROJECT/explore/explore-<snap name>.txt and .png (and explore-failed.* if the flow broke)."
   exit 0
 fi
-# The renderer refuses to start with under 1 GB free, and it says so only after the screens are copied. Look now.
-for where in "$PROJECT" "${TMPDIR:-/tmp}"; do
-  free=$(df -Pk "$where" 2>/dev/null | awk 'NR == 2 { print int($4 / 1024) }')
-  if [ -n "$free" ] && [ "$free" -lt 1200 ]; then
-    echo "Low disk space: $free MB free at $where. A demo's screens take about 100 MB and the render needs 1 GB."
-    [ -n "$ONLY_CAPTURE" ] || { echo "Free some space and run this again."; exit 1; }
-    break
-  fi
-done
 NAME=$(node -e "import('file://$PROJECT/flow.mjs').then(m => console.log(m.name))")
 OUT="$PROJECT/assets/captured/$NAME"
 # The video must load the screens this flow copies. A new demo starts as a copy of another, and a flow that was
@@ -143,8 +137,9 @@ cd "$PROJECT"
 # The video is <folder>.mp4 unless VIDEO=<name>.mp4 says otherwise
 VIDEO="${VIDEO:-$(basename "$PROJECT").mp4}"
 [ -d node_modules ] || npm install --silent
+# NO_WARM_CHECK: without it the check leaves a browser running for five more minutes, to be quicker next time.
 # The check's own verdict is the first "ok" in its report; the report has others further down for its parts
-npx hyperframes check --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let ok=false;try{ok=JSON.parse(s.slice(s.indexOf("{"))).ok===true}catch(e){}process.exit(ok?0:1)})' && echo "Check passed" || { echo "Check FAILED: run npx hyperframes check in $PROJECT"; exit 1; }
+HYPERFRAMES_NO_WARM_CHECK=1 npx hyperframes check --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let ok=false;try{ok=JSON.parse(s.slice(s.indexOf("{"))).ok===true}catch(e){}process.exit(ok?0:1)})' && echo "Check passed" || { echo "Check FAILED: run npx hyperframes check in $PROJECT"; exit 1; }
 RENDER_LOG="$(mktemp)"
 # One worker: with several taking turns, one can draw an element slightly differently, and it judders in the video
 npx hyperframes render --workers 1 --quality looks --output "$VIDEO" > "$RENDER_LOG" 2>&1 || true

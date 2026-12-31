@@ -8,6 +8,8 @@ PORT=9400; case "$1" in [0-9]*) PORT="$1"; shift;; esac
 NOTE="${TMPDIR:-/tmp}/wp-demo-$PORT.status"; LOG="$(mktemp)"; OWN="${TMPDIR:-/tmp}/wp-demo-npm-$PORT"; CHILD=""
 answers() { curl -s -o /dev/null -m 5 "http://127.0.0.1:$PORT/"; }
 answers && { echo "Something is already running on port $PORT. Use it, or pick another port: start.sh <port>"; exit 1; }
+. "$(cd "$(dirname "$0")" && pwd)/disk.sh"
+if LOW="$(low_disk "${TMPDIR:-/tmp}" "$HOME")"; then { echo "failed"; echo "$LOW"; } > "$NOTE"; echo "$LOW"; echo "WordPress was not started. Free some space and run this again."; exit 1; fi
 echo "starting $$" > "$NOTE"
 # Stopping this script stops the WordPress it started, and nothing else
 trap '[ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null; rm -f "$NOTE" "$LOG"; exit 0' TERM INT HUP

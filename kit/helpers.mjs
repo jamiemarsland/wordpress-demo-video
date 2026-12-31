@@ -217,7 +217,9 @@ export async function inserterShot(page, snap, name, query, label = query, { bef
 // A colour for the selected block, from its sidebar: `which` is "Text" or "Background", `swatch` the palette
 // name ("Accent 1", "Base"). In 7.x text colour sits in the Typography panel and the background in Background.
 // Snaps `as` with the palette open (places: item, swatch); { before: "name" } also snaps the screen before,
-// with `item` marked, for the click that opens it. The panel may be further down the sidebar: the video scrolls there.
+// with `item` marked, for the click that opens it, and "<as>-picked" is the colour chosen with the palette still open.
+// Escape then closes it. In the scene: { click: "item", then: "<as>" }, { click: "swatch", then: "<as>-picked" },
+// { press: "Escape", then: "<your next screen>" }. The panel may be further down the sidebar: the video scrolls there.
 export async function pickColor(page, snap, which, swatch, as, { before } = {}) {
   const panel = await openPanel(page, which === "Text" ? "Typography" : "Background");
   const item = panel.locator(".block-editor-panel-color-gradient-settings__dropdown").filter({ hasText: /^\s*Color\s*$/ }).first();
@@ -225,7 +227,9 @@ export async function pickColor(page, snap, which, swatch, as, { before } = {}) 
   await item.click(); await page.waitForTimeout(700);
   const sw = page.locator(`.components-popover [aria-label="${swatch}"]`).first();
   await away(page); await snap(as, { item, swatch: sw }, { hover: false });
-  await sw.click(); await page.waitForTimeout(500); await page.keyboard.press("Escape");
+  await sw.click(); await page.waitForTimeout(500);
+  await away(page); await snap(as + "-picked", { item, swatch: sw }, { hover: false });
+  await page.keyboard.press("Escape"); await page.waitForTimeout(400);
 }
 
 // Put the post in a category, from the Post tab of the sidebar. Categories sits below the bottom edge there, so a
@@ -272,6 +276,21 @@ export async function frontPage(page, snap, url, as, places = {}, y = 0, { toolb
   await snap(as, typeof places === "function" ? places() : places, { hover: false });
 }
 
+// A link on the front of the site, followed: a post's category, the next page, a menu item. Snaps <as>-before (link: the
+// words to click, and your own places), then <as>, the page it leads to. `link` is the link's words, or a locator.
+// After frontPage(page, snap, url, "live"): await followLink(page, snap, "Recipes", "archive"). In the scene:
+// { screen: "archive-before" }, { click: "link", then: "archive" }.
+export async function followLink(page, snap, link, as, { before = as + "-before", places = {}, toolbar = false } = {}) {
+  // The page's own link first: the menu at the top may have one of the same name
+  const words = (scope) => scope.getByRole("link", { name: link, exact: true }).locator("visible=true");
+  let to = link;
+  if (typeof link === "string") to = (await words(page.locator("main")).count()) ? words(page.locator("main")).first() : words(page).first();
+  await to.waitFor({ timeout: 10000 }).catch(() => { throw new Error(`followLink: no link "${link}" on ${page.url()}`); });
+  await to.scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+  await away(page); await snap(before, { link: to }, { hover: false });
+  await frontPage(page, snap, await to.evaluate((a) => a.closest("a").href), as, places, 0, { toolbar });
+}
+
 // ── Themes and the Site Editor ──────────────────────────────────────────────────────────────────────────────
 
 // Switch the site to a theme, as setup (not snapped). The test WordPress may start on another theme than you
@@ -292,6 +311,9 @@ export async function resetStyles(page) {
   await page.evaluate(async () => {
     const t = (await wp.apiFetch({ path: "/wp/v2/themes?status=active" }))[0];
     const id = +t._links["wp:user-global-styles"][0].href.split("/").pop();
+    // Already as the theme made them: saving again would only add to the count of revisions
+    const now = await wp.apiFetch({ path: "/wp/v2/global-styles/" + id + "?context=edit" });
+    if (![now.styles, now.settings].some((o) => o && Object.keys(o).length)) return;
     // Empty objects, not empty lists: a saved empty palette ([]) hides Colors in Styles altogether
     await wp.apiFetch({ path: "/wp/v2/global-styles/" + id, method: "POST", data: { styles: {}, settings: {} } });
   });
@@ -492,14 +514,25 @@ export async function addNew(page, WP, snap, openEditor, { type = "post", ...opt
 
 // ── Posts and pages as setup ─────────────────────────────────────────────────────────────────────────────────
 
+// "post" and "page" mean "posts" and "pages"; anything else must be a REST name WordPress knows, or the error lists them.
+async function restType(page, type) {
+  await api(page);
+  return page.evaluate(async (type) => {
+    const all = Object.values(await wp.apiFetch({ path: "/wp/v2/types?context=edit" }));
+    const hit = all.find((t) => t.rest_base === type) || all.find((t) => t.slug === type);
+    return hit ? { base: hit.rest_base } : { known: all.filter((t) => t.viewable).map((t) => t.rest_base) };
+  }, type).then((r) => { if (!r.base) throw new Error(`no post type called "${type}". type can be: ${r.known.join(", ")}`); return r.base; });
+}
+
 // Make a post or page the demo needs before it starts (setup, not snapped), or bring back the one an earlier run
 // made: it is found by its exact title, in any status, and its content set again, so this is safe to run twice.
-// type: "posts" or "pages" (or another REST type). content is block markup, e.g. '<!-- wp:paragraph --><p>Hi</p>
+// type: "posts" or "pages" ("post" and "page" do too, and a plugin's own, such as "products"). content is block markup, e.g. '<!-- wp:paragraph --><p>Hi</p>
 // <!-- /wp:paragraph -->'. featured: a media id (from uploadMedia), or 0 for none. Returns { id, link, edit }, where
 // edit is the path for openEditor: await openEditor(post.edit) opens it in the editor.
 // Call it from any wp-admin or editor page (it needs wp.apiFetch).
 export async function ensurePost(page, { type = "posts", title, content = "", status = "publish", featured, ...more } = {}) {
-  await api(page);
+  if (!title) throw new Error("ensurePost needs a title: it is how the post is found again on the next run");
+  type = await restType(page, type);
   return page.evaluate(async ({ type, title, content, status, featured, more }) => {
     const found = (await wp.apiFetch({ path: `/wp/v2/${type}?search=${encodeURIComponent(title)}&status=any&context=edit&per_page=100` }))
       .filter((p) => (p.title.raw || "").trim() === title.trim());
@@ -520,10 +553,10 @@ export async function removePosts(page, titles = [], options = {}) {
   // removePosts(page, { all: true }) means the same as removePosts(page, [], { all: true })
   if (titles && !Array.isArray(titles) && typeof titles === "object") (options = titles), (titles = options.titles || []);
   if (typeof titles === "string") titles = [titles];
-  const { type = "posts", all = false, keep = [] } = options;
+  const { all = false, keep = [] } = options;
   const odd = Object.keys(options).filter((k) => !["type", "all", "keep", "titles"].includes(k));
   if (odd.length) throw new Error("removePosts: no option called " + odd.join(", ") + ". It takes type, all and keep.");
-  await api(page);
+  const type = await restType(page, options.type || "posts");
   return page.evaluate(async ({ titles, type, all, keep }) => {
     const list = await wp.apiFetch({ path: `/wp/v2/${type}?status=any&context=edit&per_page=100` });
     const trashed = await wp.apiFetch({ path: `/wp/v2/${type}?status=trash&context=edit&per_page=100` }).catch(() => []);
@@ -550,4 +583,31 @@ export async function removeCategories(page, names = []) {
 // Its parts are inside: queryPost(canvas, "Sunday loaf").locator(".wp-block-post-featured-image").
 export function queryPost(canvas, title) {
   return canvas.locator(".wp-block-post:visible").filter({ hasText: title }).first();
+}
+
+// Select a block inside one post of a Query Loop, in the editor, so its settings are in the sidebar. On any post but the one
+// WordPress is working in, the first click selects the list's Post Template and only the second selects the block, so the
+// video shows both. Snaps (each with `block`):
+//   <as>-list   before anything is selected
+//   <as>-post   after the first click. Left out when one click was enough: the function then returns false, not true
+//   <as>        the block selected, its sidebar showing. Mark a setting there with `places`: { fallback: locator }
+// `block` is a CSS selector (".wp-block-post-featured-image", ".wp-block-post-title"). In the scene:
+// { screen: "<as>-list" }, { click: "block", then: "<as>-post" }, { click: "block", then: "<as>" }
+export async function selectInQuery(page, canvas, snap, title, block, as = "in-list", { places = {} } = {}) {
+  const post = queryPost(canvas, title);
+  await post.waitFor({ timeout: 30000 }).catch(() => { throw new Error(`selectInQuery: no post "${title}" in the list. It shows only published posts, and as many as its "items per page"`); });
+  const target = () => queryPost(canvas, title).locator(block).first();
+  await target().waitFor({ timeout: 30000 }); await page.waitForTimeout(1200);
+  await page.evaluate(() => { wp.data.dispatch("core/block-editor").clearSelectedBlock(); try { wp.data.dispatch("core/edit-post").openGeneralSidebar("edit-post/block"); } catch (e) {} });
+  await page.waitForTimeout(500); await steadyToolbar(page); // hidden: it lands on the posts and flashes between copies
+  await away(page); await snap(as + "-list", { block: target() }, { hover: false });
+  // Which block is selected, by its name: the one asked for has the class WordPress gives it
+  const chosen = () => page.evaluate(() => { const b = wp.data.select("core/block-editor").getSelectedBlock(); return b && b.name.replace("core/", ""); });
+  const template = async () => (await chosen()) === "post-template" || !(await chosen());
+  await target().click(); await page.waitForTimeout(900);
+  const two = await template();
+  if (two) { await away(page); await snap(as + "-post", { block: target() }, { hover: false }); await target().click(); await page.waitForTimeout(900); }
+  if (await template()) throw new Error(`selectInQuery: two clicks on ${block} did not select it. Explore the screen`);
+  await away(page); await snap(as, { block: target(), ...places }, { hover: false });
+  return two;
 }

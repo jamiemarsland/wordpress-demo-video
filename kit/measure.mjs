@@ -25,20 +25,28 @@ async function open(dir, viewport, work) {
   } finally { if (b) await b.close(); srv.close(); }
 }
 
-// Where the words are on some screens: { name: [{ x, y, w, h }, ...] }, one box for each line
+// Where the words and buttons are on some screens: { name: [{ x, y, w, h }, ...] }, one box for each line or button. The
+// writing area of the editor is a page inside the page: its words are found too
 export async function textOn(dir, names, viewport = { width: 1280, height: 720 }) {
   return open(dir, viewport, async (page, address) => {
     const out = {};
     for (const name of names) {
       await page.goto(address(name), { waitUntil: "load" });
       out[name] = await page.evaluate(async () => {
-        await document.fonts.ready;
-        const boxes = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        for (let n; (n = walk.nextNode()); ) {
-          if (!n.data.trim() || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(n.parentElement.tagName) || getComputedStyle(n.parentElement).visibility === "hidden") continue;
-          const r = document.createRange(); r.selectNodeContents(n);
-          for (const q of r.getClientRects()) if (q.width > 1 && q.height > 1 && q.bottom > 0 && q.top < innerHeight) boxes.push({ x: q.left, y: q.top, w: q.width, h: q.height });
-        }
+        const boxes = [], hidden = (n) => getComputedStyle(n).visibility === "hidden";
+        const look = async (doc, ox, oy) => {
+          await doc.fonts.ready;
+          const add = (q) => { if (q.width > 1 && q.height > 1 && q.bottom + oy > 0 && q.top + oy < innerHeight) boxes.push({ x: q.left + ox, y: q.top + oy, w: q.width, h: q.height }); };
+          const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+          for (let n; (n = walk.nextNode()); ) {
+            if (!n.data.trim() || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(n.parentElement.tagName) || hidden(n.parentElement)) continue;
+            const r = doc.createRange(); r.selectNodeContents(n);
+            for (const q of r.getClientRects()) add(q);
+          }
+          for (const n of doc.querySelectorAll("button, input, select, textarea")) { const q = n.getBoundingClientRect(); if (q.height < 80 && !hidden(n)) add(q); }
+          for (const f of doc.querySelectorAll("iframe")) { let d = null; try { d = f.contentDocument; } catch (e) {} if (d && d.body && !hidden(f)) { const q = f.getBoundingClientRect(); await look(d, ox + q.left, oy + q.top); } }
+        };
+        await look(document, 0, 0);
         return boxes;
       });
     }

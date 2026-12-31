@@ -16,9 +16,10 @@
 //        first key); seconds: to set how long the typing takes; then: the screen to show once it is typed.
 //        Type on the screen as it was BEFORE the typing, and use then: for the one after it. A copy that already
 //        holds the text gives it away: a title shows in the top bar, a search shows its results.
-//   { zoom: "title", on: "title", scale: 1.4, seconds: 3 } the camera moves in on a place, and back out after
-//        `seconds`; the steps after it carry on meanwhile (hold: true waits for it). A zoom never starts until
-//        the one before has come back out
+//   { zoom: "title", on: "title", scale: 1.4 }            the camera moves in on a place, and stays while the steps after it
+//        happen inside the picture; it comes back out for the next caption or step that is outside it. seconds: is the
+//        least it stays (2.5 without it). hold: true waits until it is back out before the next step. A zoom never
+//        starts until the one before has come back out
 //        zoom: ["overlay", "caption"] frames several places at once (a setting and what it changes), as close as they
 //        allow, up to scale:. "photo@0.7,0.85" in that list counts as that one point. on: may name a screen that is
 //        only shown later, when the place is not marked on the one showing now.
@@ -30,7 +31,9 @@
 // With at:, the pointer goes to the field first if it is not there already.
 // Text in the writing area (a heading, a paragraph) needs into: a selector and canvas: true. The pointer goes to just
 // after where the words will end, unless it is on that block already and clear of the words; stay: true leaves it where it is.
-// Typing that follows a zoom waits until the camera is there.
+// Nothing is typed while the camera moves, and the camera never leaves while something is being typed in the picture.
+// A caption for a step outside the picture waits until the camera starts back out. A caption followed by a new screen
+// comes up with that screen, not over the old one.
 // steps.mjs can also export `card = { title, kicker, end }`: the words on the opening and closing cards.
 // "{seconds}" in the kicker is filled in with the video's real length, to the nearest 5: write
 // "WordPress in {seconds} seconds". A number written by hand that is more than 5 out stops the run before the render.
@@ -39,7 +42,8 @@
 // Times are worked out so no screen shows for under 0.6 s, no caption for under 1.6 s, and the pointer never jumps.
 // Two things are put right by themselves: a screen copied with its sidebar scrolled further down than the one before
 // it is shown scrolling there (no { scroll } needed), and on the front of the site the pointer moves off any words it
-// was left on by the last click.
+// was left on by the last click. After a click on a button, the pointer moves off its label when nothing else happens for a
+// while (stay: true on the click leaves it there).
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -85,11 +89,25 @@ const sidebar = Object.fromEntries(ST.states.map((s) => {
 // The front of the site (not wp-admin): where its words are, so the pointer is not left on them
 const isFront = (name) => { const b = copied(name).match(/<body(?:[^>"]|"[^"]*")*>/); return !!b && !/\bwp-admin\b/.test(b[0]); };
 const fronts = ST.states.map((s) => s.name).filter(isFront);
-const frontWords = fronts.length ? await textOn(path.dirname(statesFile), fronts, view).catch(() => ({})) : {};
+// How long nothing moves the pointer or changes the screen after a step
+const idleAfter = (i) => {
+  let t = 0;
+  for (const n of steps.slice(i + 1)) {
+    if (n.click || n.point || n.type !== undefined || n.screen || n.scroll || n.press) return t;
+    t += n.wait || (n.hold ? n.seconds || 2.5 : 0);
+  }
+  return Infinity;
+};
+// Clicks on a button that then rest: the pointer would sit on the button's label
+const rests = new Set(steps.filter((s, i) => s.click && s.then && !s.stay && idleAfter(i) >= 1.2));
+const looked = [...new Set([...fronts, ...[...rests].map((s) => s.then)])].filter((n) => MK[n]);
+const frontWords = looked.length ? await textOn(path.dirname(statesFile), looked, view).catch(() => ({})) : {};
 // How WordPress sits in the picture and how strong the zooms are, as index.html sets them
 const setup = (() => { try { return JSON.parse((fs.readFileSync(path.join(dir, "index.html"), "utf8").match(/data-variable-values='([^']*)'/) || [])[1] || "{}"); } catch (e) { return {}; } })();
 const FRAME = setup.frame === "selected" ? { x: 250, y: 62, k: 0.74 } : { x: 163, y: 30, k: 0.83 }, SEEN = 940;
 const far = setup.frame === "full" ? 0 : ({ none: 0, calm: 0.45, lively: 1.25 })[setup.zoom] ?? 1;
+// How long the camera takes to move in or out (the scene's own: 0.9 s, times the zoom level's pace)
+const MOVE = far ? 0.9 * (({ calm: 1.3, lively: 0.7 })[setup.zoom] || 1) : 0;
 // The part of the screen the camera shows when it is in on a point (the scene's own sums: see focus() there)
 const seen = (cx, cy, scale) => {
   const s = 1 + (scale - 1) * far, X = FRAME.x + cx * 1.5 * FRAME.k, Y = FRAME.y + cy * 1.5 * FRAME.k;
@@ -99,7 +117,9 @@ const seen = (cx, cy, scale) => {
 };
 const keysPressed = [], scrolls = [], settles = [], happens = []; // happens: what must be in view, and when
 
-let cur = intro + 0.4, screen = ST.states[0].name, shownAt = 0, pos = { x: 1010, y: 720 }, P0 = pos;
+// The window opens on the first screen the steps ask for, which need not be the first one copied
+const first = steps.find((s) => s.caption === undefined) || {}, opening = [first.screen, first.on, ST.states[0].name].find((n) => MK[n]);
+let cur = intro + 0.4, screen = opening, shownAt = 0, pos = { x: 1010, y: 720 }, P0 = pos;
 const shows = [[0, screen]], moves = [], clicks = [], types = [], zooms = [], captions = [];
 const place = (on, key) => {
   const [k, f] = String(key).split("@"); const [fx, fy] = f ? f.split(",").map(Number) : [0.5, 0.5];
@@ -108,6 +128,7 @@ const place = (on, key) => {
 };
 const show = (s, t, scrolling) => {
   if (!MK[s]) { problems.push(`no screen "${s}"`); return t; }
+  if (s === screen && shows.length > 1) return t; // already showing
   // never cut away from a screen before it has been seen for 0.6 s
   if (t - shownAt < 0.6 && s !== screen) t = shownAt + 0.6;
   const was = screen;
@@ -119,14 +140,34 @@ const show = (s, t, scrolling) => {
   }
   return t;
 };
+// The zoom that is on now, and that the next steps may still keep on
+const openZoom = () => { const z = zooms[zooms.length - 1]; return far && z && !z.closed && cur >= z[2] - 0.01 && cur < z[3] + MOVE ? z : null; };
+const inPic = (z, q) => { const c = spotOf(z[0]), v = seen(c.x, c.y, z[1]); return q.x >= v.l && q.x <= v.r && q.y >= v.t && q.y <= v.b; };
 // A step whose place is outside the picture during a zoom waits until the camera is back out
-const waitForCamera = (q, what) => {
-  const z = zooms[zooms.length - 1];
-  if (!far || !z || cur < z[2] - 0.01 || cur > z[3]) return;
-  const c = spotOf(z[0]), v = seen(c.x, c.y, z[1]);
-  if (q.x >= v.l && q.x <= v.r && q.y >= v.t && q.y <= v.b) return;
-  cur = z[3] + 0.3;
-  notes.push(`${what} is outside the picture during the zoom before it, so it waits until the camera is back. To see both at once, zoom on both: zoom: ["${z[0].on === null ? "..." : z[0].k}", "..."]`);
+const waitForCamera = (q, what, pause = 0.3) => {
+  const z = openZoom();
+  if (!z || inPic(z, q)) return;
+  z.closed = true;
+  if (cur > z[3] + 0.01) return;
+  if (z[3] - cur > 0.5) notes.push(`${what} is outside the picture during the zoom before it, so it waits until the camera is back. To see both at once, zoom on both: zoom: ["${z[0].on === null ? "..." : z[0].k}", "..."]`);
+  cur = z[3] + pause;
+};
+// Something in the picture goes on until `until`: the camera stays for it
+const stayFor = (until) => { const z = zooms[zooms.length - 1]; if (z && !z.closed && until > z[3]) z[3] = +until.toFixed(2); };
+// Where the next step that has a place happens, before the next caption: a point, "zoom", or null
+const nextSpot = (i) => {
+  let on = screen;
+  for (const n of steps.slice(i + 1)) {
+    if (n.caption !== undefined) return null;
+    if (n.zoom) return "zoom";
+    on = n.screen || n.scroll || n.on || on;
+    const key = n.click || n.point || n.at;
+    if (key) { const [k, f] = String(key).split("@"), [fx, fy] = f ? f.split(",").map(Number) : [0.5, 0.5]; return spotOf({ on, k, fx, fy }); }
+    const w = n.spot && (n.spot.text || n.spot.box);
+    if (w) return { x: w.x + w.w / 2, y: w.y + w.h / 2 };
+    on = n.then || on;
+  }
+  return null;
 };
 const spotOf = (p) => { if (p.on === null) return { x: p.k, y: p.fx }; const m = MK[p.on]?.[p.k] || { x: 640, y: 360, w: 0, h: 0 }; return { x: m.x + m.w * p.fx, y: m.y + m.h * p.fy }; };
 const glideTo = (p, start) => {
@@ -135,52 +176,79 @@ const glideTo = (p, start) => {
   moves.push([+start.toFixed(2), +dur.toFixed(2), p]); pos = to; return start + dur;
 };
 
-// The front of the site has just appeared under a pointer that nothing moves next: off the words, to the nearest clear spot
-const offTheWords = (i) => {
-  const boxes = frontWords[screen];
-  if (!boxes) return;
-  const next = steps.slice(i + 1).find((s) => s.caption === undefined);
-  if (next && (next.click || next.point || next.type !== undefined)) return;
-  const x = pos.x / 1.5, y = pos.y / 1.5;
-  const clear = (x, y) => x > 8 && y > 8 && x < view.width - 24 && y < view.height - 32 && !boxes.some((b) => x + 20 > b.x && x - 4 < b.x + b.w && y + 28 > b.y && y - 4 < b.y + b.h);
-  if (clear(x, y)) return;
+// The nearest spot to the pointer that is clear of the words (and `avoid`), inside the picture. Null when it is clear already
+const clearSpot = (boxes, avoid, z) => {
+  const x = pos.x / 1.5, y = pos.y / 1.5, all = avoid ? [...boxes, avoid] : boxes;
+  const clear = (x, y) => x > 8 && y > 8 && x < view.width - 24 && y < view.height - 32 && (!z || inPic(z, { x, y })) && !all.some((b) => x + 20 > b.x && x - 4 < b.x + b.w && y + 28 > b.y && y - 4 < b.y + b.h);
+  if (clear(x, y)) return null;
   for (let r = 16; r < 900; r += 12) for (let k = 0; k < 24; k++) {
     const a = (k / 24) * 2 * Math.PI, nx = x + r * Math.cos(a), ny = y + r * Math.sin(a);
-    if (clear(nx, ny)) { cur = Math.max(cur, glideTo({ on: null, k: +nx.toFixed(1), fx: +ny.toFixed(1) }, Math.max(cur, shownAt + 0.35))); return; }
+    if (clear(nx, ny)) return { on: null, k: +nx.toFixed(1), fx: +ny.toFixed(1) };
   }
+  return null;
+};
+// The front of the site has just appeared under a pointer that nothing moves next: off the words, to the nearest clear spot
+const offTheWords = (i) => {
+  const boxes = fronts.includes(screen) && frontWords[screen];
+  if (!boxes) return;
+  const next = steps.slice(i + 1).find((s) => s.caption === undefined && s.screen !== screen);
+  if (next && (next.click || next.point || next.type !== undefined)) return;
+  const to = clearSpot(boxes);
+  if (to) cur = Math.max(cur, glideTo(to, Math.max(cur, shownAt + 0.35)));
+};
+// A button has been clicked and nothing else happens for a while: off its label, so it can be read ("Save" after Publish)
+const offTheButton = (s, on) => {
+  const m = MK[on]?.[String(s.click).split("@")[0]], boxes = frontWords[screen];
+  if (!m || !boxes || fronts.includes(screen) || m.w > 240 || m.h > 60) return;
+  const to = clearSpot(boxes, m, openZoom());
+  if (to) glideTo(to, shownAt + 0.35); // during the wait that follows, so the video is no longer for it
 };
 
 for (const [i, s] of steps.entries()) {
   const before = shows.length;
   if (s.screen) cur = show(s.screen, cur);
-  else if (s.caption !== undefined) { if (captions.length) cur = Math.max(cur, captions[captions.length - 1][1] + 1.6); if (captions.length) captions[captions.length - 1][2] = cur; captions.push([s.caption, cur, null]); cur += 0.3; }
+  else if (s.caption !== undefined) {
+    const last = captions[captions.length - 1];
+    if (last) cur = Math.max(cur, last[1] + 1.6);
+    // Words about something outside the picture come up as the camera goes back out, not while it is still in
+    const z = openZoom(), spot = z && nextSpot(i);
+    if (spot && (spot === "zoom" || !inPic(z, spot))) { cur = Math.max(cur, z[3]); z.closed = true; }
+    else if (z && cur > z[3] - 0.3) { cur = Math.max(cur, z[3]); z.closed = true; } // it has been in for its time: the new words are a new step, seen whole
+    // A new screen straight after a caption: both together, or the words come up over the old screen
+    const n = steps[i + 1] || {}, on = n.screen || (n.click || n.point || n.type !== undefined ? n.on : null);
+    if (on && on !== screen && MK[on]) { const went = show(on, cur); cur = shownAt; if (last) last[2] = cur; captions.push([s.caption, cur, null]); cur = Math.max(went, cur + 0.3); }
+    else { if (last) last[2] = cur; captions.push([s.caption, cur, null]); cur += 0.3; }
+  }
   else if (s.click || s.point) {
     const on = s.on || screen; if (on !== screen) cur = show(on, cur);
     const target = place(on, s.click || s.point);
     waitForCamera(spotOf(target), `the ${s.click ? "click" : "pointer"} on "${s.click || s.point}"`);
-    const arrive = glideTo(target, cur);
+    const zoomed = openZoom(), arrive = glideTo(target, cur);
+    if (zoomed && arrive > zoomed[3] - 0.3) stayFor(arrive + 0.8); // seen happening, not on the way out
     happens.push([s.click ? "click" : "point", String(s.click || s.point), arrive, arrive, spotOf(place(on, s.click || s.point))]);
     if (s.click) { clicks.push([+arrive.toFixed(2), place(on, s.click)]); cur = arrive + 0.15; if (s.then) cur = show(s.then, arrive + 0.25) + 0.35; else cur += 0.3; }
     else cur = arrive + 0.3;
+    if (rests.has(s)) offTheButton(s, on);
   } else if (s.type !== undefined) {
     const on = s.on || screen; if (on !== screen) cur = show(on, cur);
     const secs = s.seconds || Math.min(3, Math.max(0.5, s.type.length * 0.055));
     const atp = s.at ? place(on, s.at) : null;
-    // Typing after a zoom waits until the camera has arrived, or the first letters go by while everything moves
-    const z = zooms[zooms.length - 1];
-    if (z && cur >= z[2] && cur < z[2] + 0.9) cur = z[2] + 0.9;
+    // Nothing is typed while the camera moves: outside the picture it waits until the camera is back out, inside it until
+    // the camera has arrived, and then the camera stays until the last letter
     const goal = s.spot && (s.spot.text || s.spot.box) || (atp && MK[atp.on]?.[atp.k]);
-    if (goal) waitForCamera({ x: goal.x + goal.w / 2, y: goal.y + goal.h / 2 }, `typing "${s.type}"`);
+    if (goal) waitForCamera({ x: goal.x + goal.w / 2, y: goal.y + goal.h / 2 }, `typing "${s.type}"`, MOVE);
+    const z = zooms[zooms.length - 1], inside = !!openZoom();
+    const still = !z || cur < z[2] - 0.01 ? 0 : (inside ? z[2] : z[3]) + MOVE; // the pointer may move before then, the letters not
     // Someone about to type has the pointer on the field, not on the last button they pressed
     const m = atp && MK[on]?.[atp.k], x = pos.x / 1.5, y = pos.y / 1.5;
     const over = m && x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h;
     if (m && !over) cur = glideTo(atp, cur) + 0.15;
     const w = s.spot;
     if (w && !s.at && !s.stay && w.box.h) {
-      const b = w.box, inside = pos.x / 1.5 >= b.x && pos.x / 1.5 <= b.x + b.w && pos.y / 1.5 >= b.y && pos.y / 1.5 <= b.y + b.h;
+      const b = w.box, onIt = pos.x / 1.5 >= b.x && pos.x / 1.5 <= b.x + b.w && pos.y / 1.5 >= b.y && pos.y / 1.5 <= b.y + b.h;
       // On the block, but where the words are about to be written: a person moves the mouse off the text
       const tx = w.text, covers = tx && pos.x / 1.5 >= tx.x - 6 && pos.x / 1.5 <= tx.x + tx.w + 10 && pos.y / 1.5 >= tx.y - 14 && pos.y / 1.5 <= tx.y + tx.h + 4;
-      if (!inside || covers) {
+      if (!onIt || covers) {
         // Just after the last word; under it when the line is full, so the pointer never covers the text
         let to = { x: b.x + b.w * 0.8, y: b.y + b.h / 2 };
         if (w.last) { to = { x: w.last.x + w.last.w + 36, y: w.last.y + w.last.h / 2 }; if (to.x > Math.min(b.x + b.w, view.width) - 4) to = { x: Math.min(w.last.x + w.last.w - 20, view.width - 30), y: w.last.y + w.last.h + 16 }; }
@@ -188,6 +256,8 @@ for (const [i, s] of steps.entries()) {
         else notes.push(`typing "${s.type}": it is written below the bottom edge of the screen "${on}". Scroll it into view in the flow before the snap`);
       }
     }
+    cur = Math.max(cur, still);
+    if (inside) stayFor(cur + secs + 0.5);
     const words = w && (w.text || w.box);
     if (words || m) happens.push(["type", s.type, cur, cur + secs, words ? { x: words.x + words.w / 2, y: words.y + words.h / 2 } : { x: m.x + m.w / 2, y: m.y + m.h / 2 }]);
     // The text cursor shows only over something you can type in: that field, or the writing area below the top bars
@@ -218,12 +288,13 @@ for (const [i, s] of steps.entries()) {
       scale = +scale.toFixed(3);
     } else p = place(on, s.zoom);
     // A zoom starts once the last one has come back out and settled, so two in a row never bounce
-    const last = zooms.length ? zooms[zooms.length - 1][3] + 0.9 + 0.5 : 0;
+    const last = zooms.length ? zooms[zooms.length - 1][3] + MOVE + 0.5 : 0;
     if (cur < last) cur = last;
     const secs = s.seconds || 2.5;
     zooms.push([p, scale, +cur.toFixed(2), +(cur + secs).toFixed(2)]);
+    zooms[zooms.length - 1].steps = s.seconds === undefined;
     // hold: true waits for the zoom to finish before the next step
-    if (s.hold) cur += secs + 0.9;
+    if (s.hold) { cur += secs + MOVE; zooms[zooms.length - 1].closed = true; }
   } else if (s.scroll) {
     if (!MK[s.scroll]) { problems.push(`no screen "${s.scroll}"`); continue; }
     if (cur - shownAt < 0.6) cur = shownAt + 0.6;
@@ -232,9 +303,13 @@ for (const [i, s] of steps.entries()) {
     cur = show(s.scroll, cur + secs, true) + 0.35;
   } else if (s.press) {
     keysPressed.push([String(s.press), +cur.toFixed(2), +(cur + 0.9).toFixed(2), Math.round(pos.x), Math.round(pos.y)]);
+    if (openZoom()) stayFor(cur + 1.2);
     cur += 0.45;
     if (s.then) cur = show(s.then, cur) + 0.6; else cur += 0.5;
-  } else if (s.wait) cur += s.wait;
+  } else if (s.wait) {
+    // A zoom without seconds: is as long as its steps, the waits among them too
+    const z = openZoom(); cur += s.wait; if (z && z.steps) stayFor(cur);
+  }
   else problems.push("not a step: " + JSON.stringify(s));
   if (shows.length > before) offTheWords(i);
 }
