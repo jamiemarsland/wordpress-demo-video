@@ -35,10 +35,17 @@ else
   WPPORT="$(echo "$WP" | sed -nE 's#^https?://[^/:]+:([0-9]+).*#\1#p')"; NOTE="${TMPDIR:-/tmp}/wp-demo-${WPPORT:-none}.status"
   starting() { [ -f "$NOTE" ] && [ "$(cut -d' ' -f1 "$NOTE")" = starting ] && kill -0 "$(cut -d' ' -f2 "$NOTE")" 2>/dev/null; }
   gave_up() { [ -n "$(find "$NOTE" -mmin -10 2>/dev/null)" ] && [ "$(head -1 "$NOTE")" = failed ]; }
+  # Nothing answers at all, and start.sh is not at work: no server. One it started that has since gone says so in its note
+  silent() { local c=0; curl -s -o /dev/null -m 5 "$WP/" 2>/dev/null || c=$?; [ "$c" = 7 ]; }
+  stopped() { [ -f "$NOTE" ] && [ "$(cut -d' ' -f1 "$NOTE" | head -1)" != failed ] && ! kill -0 "$(head -1 "$NOTE" | cut -d' ' -f2)" 2>/dev/null; }
   UP=""
   for i in $(seq 1 100); do
     ready && { UP=1; break; }
     gave_up && { echo "WordPress did not start:"; sed 1d "$NOTE"; exit 1; }
+    if silent && ! starting; then
+      [ "$i" -ge 2 ] && stopped && { echo "The WordPress that start.sh ran on port $WPPORT has stopped (a plain & or nohup can end with the shell that started it)."; break; }
+      [ "$i" -ge 5 ] && { echo "Nothing is running at $WP."; break; }
+    fi
     [ "$i" -ge 20 ] && ! starting && break
     sleep 3
   done
@@ -50,6 +57,8 @@ if [ -n "$EXPLORE_ONLY" ]; then
   # The last look is kept, one back, to compare with
   if [ -d "$PROJECT/explore" ]; then rm -rf "$PROJECT/explore-previous"; mv "$PROJECT/explore" "$PROJECT/explore-previous"; fi
   EXPLORE=1 node "$KIT/capture.mjs" "$PROJECT/flow.mjs" || true
+  # How long the video would be, when steps.mjs is written already
+  [ -f "$PROJECT/steps.mjs" ] && [ -f "$PROJECT/explore/run/states.json" ] && { node "$KIT/steps.mjs" --length "$PROJECT" "$PROJECT/explore/run/states.json" || true; }
   echo "What is on each screen: $PROJECT/explore/explore-<snap name>.txt and .png (and explore-failed.* if the flow broke)."
   exit 0
 fi
@@ -96,7 +105,7 @@ if [ -n "$LOOK" ]; then
   echo "  Open <name>.png (live) beside <name>.copy.png (the copy) in $OUT and find what differs before using the video."
   echo "  Usual causes: something shown only while the mouse or keyboard is on it, a screen copied before it finished loading."
 fi
-if [ -n "$ONLY_CAPTURE" ]; then echo "Screens copied to $OUT (open the .png files; places are in states.json). Not rendered."; exit 0; fi
+if [ -n "$ONLY_CAPTURE" ]; then echo "Screens copied to $OUT (open the .png files; places are in states.json). Not rendered."; [ -f "$PROJECT/steps.mjs" ] && { node "$KIT/steps.mjs" --length "$PROJECT" || true; }; exit 0; fi
 # How much of the screen is different, and where. An average over the whole picture cannot tell a clock that
 # ticked from a button that moved, so this counts the pixels that clearly differ and finds the area they are in.
 change_of() {

@@ -5,6 +5,18 @@
 import fs from "node:fs";
 import path from "node:path";
 
+// An option a helper does not know is a mistake worth stopping for: passed over in silence, it shows up only in the video
+function only(helper, odd, takes) {
+  const names = Object.keys(odd);
+  if (names.length) throw new Error(`${helper}: no option called ${names.map((n) => `"${n}"`).join(", ")}. It takes ${takes}.`);
+}
+// For the helpers that take { places: {...} }: a place given straight in the options counts as one
+function placesIn(helper, places, odd, takes) {
+  const loose = Object.fromEntries(Object.entries(odd).filter(([, v]) => v && typeof v.first === "function"));
+  only(helper, Object.fromEntries(Object.entries(odd).filter(([k]) => !(k in loose))), takes);
+  return { ...places, ...loose };
+}
+
 // Move the script's mouse somewhere empty, so a copy keeps no hover look. Not 0,0: in wp-admin that is the
 // WordPress logo, which opens its menu on hover. The bottom-right corner of the window is empty on every screen.
 export async function away(page) {
@@ -23,7 +35,8 @@ async function api(page) {
 // Put a picture from disk into the Media Library, once (safe to run twice). Setup: not snapped.
 // Returns { id, url }. `title` is how the library and pickFromLibrary find it. When the file on disk is not the one in
 // the library under that title (a new crop, say), the old one is deleted and this one takes its place.
-export async function uploadMedia(page, file, { title = path.parse(file).name, alt = "" } = {}) {
+export async function uploadMedia(page, file, { title = path.parse(file).name, alt = "", ...odd } = {}) {
+  only("uploadMedia", odd, "title and alt");
   await api(page);
   const b64 = fs.readFileSync(file).toString("base64");
   const have = await page.evaluate(async ([t, b64]) => {
@@ -73,7 +86,8 @@ export async function pickFromLibrary(page, snap, title, as = "media") {
 // The block sidebar. Its tabs are icons, found by their label (in 7.x: "Settings" and "Styles"; some blocks have
 // "Content" too). Opens the sidebar on the selected block first. Returns the tab, for a pointer place.
 // sidebarTab(page, "Styles", snap, { before: "styles-tab" }) also snaps the screen before the click, with `tab` marked.
-export async function sidebarTab(page, name, snap, { before } = {}) {
+export async function sidebarTab(page, name, snap, { before, ...odd } = {}) {
+  only("sidebarTab", odd, "before");
   await page.evaluate(() => { try { wp.data.dispatch("core/edit-post").openGeneralSidebar("edit-post/block"); } catch (e) {} });
   await page.waitForTimeout(400);
   // The tab itself (its icon), not the whole tab bar, so the pointer lands on it
@@ -91,14 +105,25 @@ export async function sidebarTab(page, name, snap, { before } = {}) {
 // A panel in the block sidebar by its heading, or the start of it ("Border" finds "Borders"; also "Typography",
 // "Background", "Dimensions"),
 // scrolled into view. A tools panel hides some settings until they are added from its ⋮ menu: pass `add`
-// to add one ("Radius"). Returns the panel.
-export async function openPanel(page, heading, { add } = {}) {
+// to add one ("Radius"). Returns the panel. To show that step in the video, pass { add: "Radius", snap, as: "radius" }. Snaps:
+//   <as>-before  the panel (options: its ⋮ button)
+//   <as>-menu    the ⋮ menu (add: the setting)
+//   <as>-added   the setting ticked, the menu still open. Escape closes it: { press: "Escape", then: "<your next screen>" }
+// None of them when the setting is there already.
+export async function openPanel(page, heading, { add, snap, as = "panel", ...odd } = {}) {
+  only("openPanel", odd, "add, snap and as");
   const panel = page.locator(".components-tools-panel, .components-panel__body").filter({ has: page.locator(".components-tools-panel-header, .components-panel__body-title", { hasText: heading }) }).first();
   await panel.scrollIntoViewIfNeeded();
   if (add && !(await panel.getByText(add, { exact: true }).count())) {
-    await panel.getByRole("button", { name: new RegExp(heading + " options|View options", "i") }).first().click();
-    await page.getByRole("menuitemcheckbox", { name: add }).first().click().catch(() => {});
-    await page.keyboard.press("Escape");
+    const options = panel.getByRole("button", { name: new RegExp(heading + " options|View options", "i") }).first();
+    const item = page.getByRole("menuitemcheckbox", { name: add }).first();
+    if (snap) { await away(page); await snap(as + "-before", { options }, { hover: false }); }
+    await options.click();
+    await item.waitFor({ timeout: 10000 }).catch(() => { throw new Error(`openPanel: "${heading}" has no setting called "${add}" in its options menu`); });
+    if (snap) { await page.waitForTimeout(400); await away(page); await snap(as + "-menu", { add: item }, { hover: false }); }
+    await item.click();
+    if (snap) { await page.waitForTimeout(400); await away(page); await snap(as + "-added", { add: item }, { hover: false }); }
+    await page.keyboard.press("Escape"); await page.waitForTimeout(300);
   }
   return panel;
 }
@@ -197,7 +222,8 @@ async function settled(page, scope, most = 15000) {
 // Leaves the inserter open: click `item`, then closeInserter(page). In the scene:
 //   { click: "plus", then: "<name>-open" }, { type: "image", at: "search", then: "<name>" }, { click: "item", then: ... }
 // { before: "name" } also snaps the screen before the inserter opens, with `plus` marked, for the click on it.
-export async function inserterShot(page, snap, name, query, label = query, { before } = {}) {
+export async function inserterShot(page, snap, name, query, label = query, { before, ...odd } = {}) {
+  only("inserterShot", odd, "before");
   const plus = page.locator(".editor-document-tools__inserter-toggle").first();
   if (before) { await away(page); await snap(before, { plus }, { hover: false }); }
   if (!(await page.locator(".block-editor-inserter__menu").count())) { await plus.click(); await page.waitForTimeout(1000); }
@@ -218,9 +244,10 @@ export async function inserterShot(page, snap, name, query, label = query, { bef
 // name ("Accent 1", "Base"). In 7.x text colour sits in the Typography panel and the background in Background.
 // Snaps `as` with the palette open (places: item, swatch); { before: "name" } also snaps the screen before,
 // with `item` marked, for the click that opens it, and "<as>-picked" is the colour chosen with the palette still open.
-// Escape then closes it. In the scene: { click: "item", then: "<as>" }, { click: "swatch", then: "<as>-picked" },
+// It then presses Escape itself, so the flow goes on from the closed palette. In the scene: { click: "item", then: "<as>" }, { click: "swatch", then: "<as>-picked" },
 // { press: "Escape", then: "<your next screen>" }. The panel may be further down the sidebar: the video scrolls there.
-export async function pickColor(page, snap, which, swatch, as, { before } = {}) {
+export async function pickColor(page, snap, which, swatch, as, { before, ...odd } = {}) {
+  only("pickColor", odd, "before");
   const panel = await openPanel(page, which === "Text" ? "Typography" : "Background");
   const item = panel.locator(".block-editor-panel-color-gradient-settings__dropdown").filter({ hasText: /^\s*Color\s*$/ }).first();
   if (before) { await away(page); await snap(before, { item }, { hover: false }); }
@@ -267,7 +294,8 @@ export async function tickCategory(page, snap, category, as = "category") {
 // The site as a visitor sees it, every picture loaded, scrolled to `y` (or -1 for the bottom). Snaps `as`.
 // The test WordPress is signed in, so its black admin toolbar is hidden, with the gap it leaves; pass
 // { toolbar: true } last to keep it.
-export async function frontPage(page, snap, url, as, places = {}, y = 0, { toolbar = false } = {}) {
+export async function frontPage(page, snap, url, as, places = {}, y = 0, { toolbar = false, ...odd } = {}) {
+  only("frontPage", odd, "toolbar. Places come before it: frontPage(page, snap, url, as, { name: locator }, 0, { toolbar: true })");
   await page.goto(url, { waitUntil: "networkidle" });
   if (!toolbar) await page.addStyleTag({ content: "#wpadminbar{display:none!important}html{margin-top:0!important;--wp-admin--admin-bar--height:0px!important}" });
   await page.evaluate(() => Promise.all([...document.images].map((i) => ((i.loading = "eager"), i.decode().catch(() => 0)))));
@@ -279,8 +307,10 @@ export async function frontPage(page, snap, url, as, places = {}, y = 0, { toolb
 // A link on the front of the site, followed: a post's category, the next page, a menu item. Snaps <as>-before (link: the
 // words to click, and your own places), then <as>, the page it leads to. `link` is the link's words, or a locator.
 // After frontPage(page, snap, url, "live"): await followLink(page, snap, "Recipes", "archive"). In the scene:
-// { screen: "archive-before" }, { click: "link", then: "archive" }.
-export async function followLink(page, snap, link, as, { before = as + "-before", places = {}, toolbar = false } = {}) {
+// { screen: "archive-before" }, { click: "link", then: "archive" }. Your own places are on <as>, the page it leads to:
+// followLink(page, snap, "Recipes", "archive", { places: { post: page.getByRole("link", { name: "Sunday loaf" }) } }).
+export async function followLink(page, snap, link, as, { before = as + "-before", places = {}, toolbar = false, ...odd } = {}) {
+  places = placesIn("followLink", places, odd, "before, places and toolbar");
   // The page's own link first: the menu at the top may have one of the same name
   const words = (scope) => scope.getByRole("link", { name: link, exact: true }).locator("visible=true");
   let to = link;
@@ -321,7 +351,8 @@ export async function resetStyles(page) {
 
 // Set the site title and your name, as setup (not snapped). openEditor and siteEditor call it for you when given
 // { site, user }; call it yourself before a wp-admin or front-of-site screen that shows them. Needs wp.apiFetch.
-export async function siteIdentity(page, { site, user } = {}) {
+export async function siteIdentity(page, { site, user, ...odd } = {}) {
+  only("siteIdentity", odd, "site and user");
   if (!site && !user) return;
   await api(page);
   await page.evaluate(async ({ site, user }) => {
@@ -357,7 +388,8 @@ async function previewReady(page) {
 // Open the Site Editor's Styles panel. The Site Editor remembers a panel left open last time, and clicking
 // Styles then closes it, so this checks first. Returns the Styles item for a pointer place.
 // openStyles(page, snap, { before: "menu" }) also snaps the menu first, with `styles` marked, for the click.
-export async function openStyles(page, snap, { before } = {}) {
+export async function openStyles(page, snap, { before, ...odd } = {}) {
+  only("openStyles", odd, "before");
   const item = page.locator(".edit-site-sidebar-navigation-item, [role=button], button").filter({ hasText: /^\s*Styles\s*$/ }).first();
   await item.waitFor({ timeout: 60000 });
   const open = async () => (await page.getByRole("button", { name: "Browse styles" }).count()) || (await page.getByRole("button", { name: /^Colors$/ }).count());
@@ -434,9 +466,11 @@ export async function pickGroupLayout(page, canvas, snap, layout = "Group", as =
 // The + inside an empty block (a group, a column) opens a small inserter, not a paragraph. Snaps "<as>" with the
 // block to pick as `item`, then picks it. `appender` is that + (in the canvas). `block` is matched exactly, so
 // "Heading" is never "Heading 2". It opens on six suggestions that change with use: a block that is not among
-// them is searched for, and the snap then shows its name in the search box (place `search`). { before: "name" } also
-// snaps the screen before the + is clicked, with `appender` marked.
-export async function quickInsert(page, snap, appender, block = "Paragraph", as = "quick-insert", { before } = {}) {
+// them is searched for, and the run says so: "<as>-open" is then snapped first (search: type the name there), and "<as>"
+// shows what it found (search, item). { before: "name" } also snaps the screen before the + is clicked, with `appender` marked.
+// Returns true if it searched.
+export async function quickInsert(page, snap, appender, block = "Paragraph", as = "quick-insert", { before, ...odd } = {}) {
+  only("quickInsert", odd, "before");
   if (before) { await away(page); await snap(before, { appender }, { hover: false }); }
   await appender.click(); await page.waitForTimeout(900);
   const box = page.locator(".block-editor-inserter__quick-inserter").last();
@@ -444,13 +478,19 @@ export async function quickInsert(page, snap, appender, block = "Paragraph", as 
   const exact = new RegExp("^\\s*" + block.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*$");
   const item = box.locator(".block-editor-block-types-list__item").filter({ hasText: exact }).first();
   const search = box.locator("input").first();
-  if (!(await item.count()) && (await search.count())) { await search.fill(block); await page.waitForTimeout(900); }
+  const searched = !(await item.count()) && (await search.count()) > 0;
+  if (searched) {
+    await away(page); await snap(as + "-open", { search, appender });
+    await search.fill(block); await page.waitForTimeout(900);
+    console.log(`  quickInsert: "${block}" was not among the suggestions, so it was searched for. In the scene: { click: "appender", then: "${as}-open" }, { type: "${block}", at: "search", then: "${as}" }, { click: "item", then: ... }`);
+  }
   await item.waitFor({ timeout: 8000 }).catch(async () => {
     const names = (await box.locator(".block-editor-block-types-list__item").allInnerTexts()).map((n) => n.trim());
     throw new Error(`quickInsert: no block called "${block}" in the small inserter. It offers: ${names.join(", ") || "nothing"}`);
   });
-  await away(page); await snap(as, (await search.count()) ? { item, appender, search } : { item, appender }, { hover: false });
+  await away(page); await snap(as, searched ? { item, appender, search } : { item, appender }, { hover: false });
   await item.click(); await page.waitForTimeout(700);
+  return searched;
 }
 
 // A caption for the picture in an Image block. The Add caption button is in the block toolbar, so that is shown for the
@@ -459,7 +499,8 @@ export async function quickInsert(page, snap, appender, block = "Paragraph", as 
 //   <as>-empty   the empty caption (cap): type on this one, { type: "...", into: "figcaption", canvas: true, then: "<as>" }
 //   <as>         the caption written (cap, img)
 // `figure` picks the block when there is more than one. Returns the caption.
-export async function addCaption(page, canvas, snap, text, as = "caption", { figure = canvas.locator("figure.wp-block-image").first() } = {}) {
+export async function addCaption(page, canvas, snap, text, as = "caption", { figure = canvas.locator("figure.wp-block-image").first(), ...odd } = {}) {
+  only("addCaption", odd, "figure");
   await steadyToolbar(page, false);
   const img = figure.locator("img").first(), cap = figure.locator("figcaption").first();
   await img.click();
@@ -593,7 +634,8 @@ export function queryPost(canvas, title) {
 //   <as>        the block selected, its sidebar showing. Mark a setting there with `places`: { fallback: locator }
 // `block` is a CSS selector (".wp-block-post-featured-image", ".wp-block-post-title"). In the scene:
 // { screen: "<as>-list" }, { click: "block", then: "<as>-post" }, { click: "block", then: "<as>" }
-export async function selectInQuery(page, canvas, snap, title, block, as = "in-list", { places = {} } = {}) {
+export async function selectInQuery(page, canvas, snap, title, block, as = "in-list", { places = {}, ...odd } = {}) {
+  places = placesIn("selectInQuery", places, odd, "places");
   const post = queryPost(canvas, title);
   await post.waitFor({ timeout: 30000 }).catch(() => { throw new Error(`selectInQuery: no post "${title}" in the list. It shows only published posts, and as many as its "items per page"`); });
   const target = () => queryPost(canvas, title).locator(block).first();

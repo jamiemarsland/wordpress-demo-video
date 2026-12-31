@@ -1,5 +1,5 @@
 // Where text will sit in the copied screens once it is typed, so the pointer can go to it. Used by steps.mjs.
-//   measure(folder of copied screens, [{ on, sel, canvas, text }], viewport)
+//   measure(folder of copied screens, [{ on, sel, canvas, text }], viewport)     (or { on, at: { x, y }, text }: a form field)
 // Returns, for each: null when nothing on that screen matches the selector, or { box, text }: the element and the
 // typed words, in the screen's own pixels.
 import { chromium } from "playwright-core";
@@ -59,7 +59,17 @@ export async function measure(dir, items, viewport = { width: 1280, height: 720 
     const out = [];
     for (const it of items) {
       await page.goto(address(it.on), { waitUntil: "load" });
-      out.push(await page.evaluate(async ({ sel, canvas, text }) => {
+      out.push(await page.evaluate(async ({ sel, canvas, text, at }) => {
+        if (at) { // a form field at a point: where its words will be, from its own font and the space before them
+          let n = document.elementFromPoint(at.x, at.y);
+          if (n && !/^(INPUT|TEXTAREA)$/.test(n.tagName)) n = n.querySelector("input,textarea");
+          if (!n) return null;
+          await document.fonts.ready;
+          const c = getComputedStyle(n), r = n.getBoundingClientRect(), g = document.createElement("canvas").getContext("2d");
+          if (/right|center|end/.test(c.textAlign)) return null;
+          g.font = `${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
+          return { x: r.left + parseFloat(c.paddingLeft) + parseFloat(c.borderLeftWidth), y: r.top, w: g.measureText(text).width, h: r.height };
+        }
         const f = canvas && (document.querySelector('iframe[name="editor-canvas"]') || document.querySelector("iframe"));
         const doc = canvas ? f && f.contentDocument : document;
         const n = doc && doc.querySelector(sel);

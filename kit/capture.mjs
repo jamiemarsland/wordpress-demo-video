@@ -235,6 +235,7 @@ export async function run(flowFile, outArg) {
   } else {
     browser = await chromium.launch({ executablePath: findChrome() });
     context = await browser.newContext({ viewport: view, deviceScaleFactor: 2 });
+    context.setDefaultNavigationTimeout(90000); // the test WordPress can stall for a while on a busy computer
     page = await context.newPage();
     // Leaving an editor with unsaved changes asks "Leave site?", and the next goto waits on it for ever. A demo
     // never needs that answer, so it is always yes. Other dialogs are dismissed as Playwright would, unless the
@@ -373,9 +374,17 @@ export async function run(flowFile, outArg) {
     await page.waitForTimeout(350);
     // make.sh --explore: no copy, only the list of what is on each screen the flow snaps
     if (exploring) {
-      for (const [key, loc] of Object.entries(marks)) if (!(await loc.first().boundingBox({ timeout: 4000 }).catch(() => null))) console.warn("  no place found for", key, "in", name);
+      // The places and how far the sidebar is scrolled are kept too: enough to say how long the video would be
+      const found = {};
+      for (const [key, loc] of Object.entries(marks)) {
+        const b = await loc.first().boundingBox({ timeout: 4000 }).catch(() => null);
+        if (b) found[key] = { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) };
+        else console.warn("  no place found for", key, "in", name);
+      }
+      const side = await page.evaluate(() => { const n = document.querySelector(".interface-complementary-area"); return n ? n.scrollTop : null; }).catch(() => null);
       await explore(name);
-      states.push({ name, marks: {} });
+      const again = states.findIndex((s) => s.name === name); if (again >= 0) states.splice(again, 1);
+      states.push({ name, marks: found, sidebar: side });
       return;
     }
     // Let fonts finish loading and the screen draw once more, so two runs copy the same thing
@@ -444,7 +453,7 @@ export async function run(flowFile, outArg) {
   //   as         what those copies are called: "<as>-0", "<as>-1", ...
   //   settled    (reading) => true once a reading can be trusted (WordPress eases some things in); waited for briefly
   // Returns { from, to, steps: [{ step, x, y, ...reading }], snaps: [{ name, step }] }. Return it from the flow so
-  // the scene gets it as data: see "Dragging and resizing" in SKILL.md and examples/drag-and-resize.
+  // the scene gets it as data: see references/drag.md and examples/drag-and-resize.
   async function drag(from, to, { steps = 24, wait = 60, read, snapWhen, as = "drag", settled, marks = {} } = {}) {
     const point = async (p, origin) => {
       if (p && typeof p.boundingBox === "function") {

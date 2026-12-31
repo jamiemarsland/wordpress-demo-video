@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Write a demo's scene from a short list of steps, instead of timing it by hand.
 //   node steps.mjs <demo folder>
+//   node steps.mjs --length <demo folder> [states.json]   only say how long the video would be, and where the time goes
 // Reads <demo>/steps.mjs (the list) and the copied screens (assets/captured/<name>/states.json), works out
 // when everything happens, and writes the story into compositions/editor.html (the screens it loads, the
 // pointer, clicks, typing, zooms, captions, and the opening and closing cards). Run it again after any change.
@@ -42,65 +43,76 @@
 // Times are worked out so no screen shows for under 0.6 s, no caption for under 1.6 s, and the pointer never jumps.
 // Two things are put right by themselves: a screen copied with its sidebar scrolled further down than the one before
 // it is shown scrolling there (no { scroll } needed), and on the front of the site the pointer moves off any words it
-// was left on by the last click. After a click on a button, the pointer moves off its label when nothing else happens for a
-// while (stay: true on the click leaves it there).
+// was left on by the last click. After a click on a button, the pointer moves off its label when nothing else moves it for a
+// while, a cut to another screen included (stay: true on the click leaves it there).
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { measure, textOn } from "./measure.mjs";
 
-const dir = path.resolve(process.argv[2] || ".");
+const args = process.argv.slice(2), ASK = args[0] === "--length" && !!args.shift(); // ASK: write nothing
+const dir = path.resolve(args[0] || ".");
 const flowName = (fs.readFileSync(path.join(dir, "flow.mjs"), "utf8").match(/export const name\s*=\s*["']([^"']+)/) || [])[1];
 if (!flowName) { console.error("No `export const name` in flow.mjs"); process.exit(1); }
-const statesFile = path.join(dir, "assets/captured", flowName, "states.json");
+const statesFile = args[1] ? path.resolve(args[1]) : path.join(dir, "assets/captured", flowName, "states.json");
 if (!fs.existsSync(statesFile)) { console.error("No copied screens yet. Run first: make.sh --capture " + dir); process.exit(1); }
 const ST = JSON.parse(fs.readFileSync(statesFile, "utf8"));
 const MK = Object.fromEntries(ST.states.map((s) => [s.name, s.marks]));
 const { steps, intro = 1.9, card: words = {}, limit } = await import(pathToFileURL(path.join(dir, "steps.mjs")).href + "?t=" + Date.now());
 const card = { ...words };
 const problems = [], notes = [];
+// Asked for the length while steps.mjs is still another demo's (a new demo starts with the template's): nothing to say
+if (ASK) {
+  const missing = [...new Set(steps.flatMap((s) => [s.screen, s.then, s.on, s.scroll]).filter((n) => n && !MK[n]))];
+  if (missing.length) { console.log(`Length: not worked out, because steps.mjs names screens this flow does not snap (${missing.slice(0, 5).join(", ")}${missing.length > 5 ? ", ..." : ""}).`); process.exit(0); }
+}
 const copied = (name) => { try { return fs.readFileSync(path.join(path.dirname(statesFile), name + ".html"), "utf8"); } catch (e) { return ""; } };
 
 // Where the typed words will be on their screens, measured in the copies themselves
 const view = ST.viewport || { width: 1280, height: 720 };
-const textSteps = steps.filter((s) => s.type !== undefined && s.into);
+const textSteps = steps.filter((s) => s.type !== undefined && (s.into || s.at));
 { // the screen each one is typed on: its own, or whichever is showing by then
   let on = ST.states[0].name;
   const list = [];
   for (const s of steps) {
     const at = s.screen || s.scroll || (s.zoom ? on : s.on) || on;
-    if (textSteps.includes(s)) list.push({ on: at, sel: s.into, canvas: !!s.canvas, text: String(s.type) });
+    const m = s.at && MK[at]?.[String(s.at).split("@")[0]];
+    if (textSteps.includes(s)) list.push({ on: s.at && !m ? null : at, sel: s.into, canvas: !!s.canvas, text: String(s.type), at: s.into ? null : m && { x: m.x + m.w / 2, y: m.y + m.h / 2 } });
     on = s.then || at;
   }
-  const known = list.filter((l) => MK[l.on]);
+  const known = list.filter((l) => MK[l.on] && copied(l.on)); // exploring makes no copies to measure in
   const got = known.length ? await measure(path.dirname(statesFile), known, view).catch((e) => (notes.push("could not measure where the typed text sits, so the pointer stays put while typing (" + String(e.message).split("\n")[0] + ")"), null)) : null;
   textSteps.forEach((s, i) => {
     const k = known.indexOf(list[i]);
     if (!got || k < 0) return;
+    if (!s.into) { s.words = got[k]; return; } // a field: where its words will be, or null
     s.spot = got[k];
     if (!got[k]) problems.push(`nothing on screen "${list[i].on}" matches into: "${s.into}"${s.canvas ? " in the writing area" : " (text in the writing area needs canvas: true)"}`);
   });
 }
 // How far each screen's sidebar was scrolled when it was copied (null: it has no sidebar)
 const sidebar = Object.fromEntries(ST.states.map((s) => {
+  if (s.sidebar !== undefined) return [s.name, s.sidebar]; // from exploring
   const tag = copied(s.name).replace(/srcdoc="[^"]*"/g, "").match(/<div(?=[^>]*class="[^"]*interface-complementary-area[ "])(?:[^>"]|"[^"]*")*>/);
   return [s.name, tag ? Number((tag[0].match(/data-scroll-top="([\d.]+)"/) || [])[1] || 0) : null];
 }));
 // The front of the site (not wp-admin): where its words are, so the pointer is not left on them
 const isFront = (name) => { const b = copied(name).match(/<body(?:[^>"]|"[^"]*")*>/); return !!b && !/\bwp-admin\b/.test(b[0]); };
 const fronts = ST.states.map((s) => s.name).filter(isFront);
-// How long nothing moves the pointer or changes the screen after a step
+// How long nothing moves the pointer after a step, and the screens that show meanwhile
 const idleAfter = (i) => {
-  let t = 0;
+  let t = 0; const over = [steps[i].then];
   for (const n of steps.slice(i + 1)) {
-    if (n.click || n.point || n.type !== undefined || n.screen || n.scroll || n.press) return t;
+    // a step on a screen of its own cuts to that screen first
+    if (n.click || n.point || n.type !== undefined || n.scroll || n.press) { if (n.on && !over.includes(n.on)) (t += 0.6), over.push(n.on); return { t, over }; }
+    if (n.screen) (t += 0.6), over.push(n.screen);
     t += n.wait || (n.hold ? n.seconds || 2.5 : 0);
   }
-  return Infinity;
+  return { t: Infinity, over };
 };
-// Clicks on a button that then rest: the pointer would sit on the button's label
-const rests = new Set(steps.filter((s, i) => s.click && s.then && !s.stay && idleAfter(i) >= 1.2));
-const looked = [...new Set([...fronts, ...[...rests].map((s) => s.then)])].filter((n) => MK[n]);
+// Clicks on a button that then rest: the pointer would sit on the button's label, through a cut to another screen too
+const rests = new Map(steps.flatMap((s, i) => { if (!s.click || !s.then || s.stay) return []; const { t, over } = idleAfter(i); return t >= 1.2 ? [[s, over.filter((n) => MK[n])]] : []; }));
+const looked = [...new Set([...fronts, ...[...rests.values()].flat()])].filter((n) => MK[n]);
 const frontWords = looked.length ? await textOn(path.dirname(statesFile), looked, view).catch(() => ({})) : {};
 // How WordPress sits in the picture and how strong the zooms are, as index.html sets them
 const setup = (() => { try { return JSON.parse((fs.readFileSync(path.join(dir, "index.html"), "utf8").match(/data-variable-values='([^']*)'/) || [])[1] || "{}"); } catch (e) { return {}; } })();
@@ -115,6 +127,8 @@ const seen = (cx, cy, scale) => {
   const ux = (v) => (v - FRAME.x) / FRAME.k / 1.5, uy = (v) => (v - FRAME.y) / FRAME.k / 1.5;
   return { l: ux(-x / s), r: ux((1920 - x) / s), t: uy(-y / s), b: uy((SEEN - y) / s) };
 };
+// How long typing takes when the step does not say
+const typing = (s) => Math.min(3, Math.max(0.5, String(s.type).length * 0.055));
 const keysPressed = [], scrolls = [], settles = [], happens = []; // happens: what must be in view, and when
 
 // The window opens on the first screen the steps ask for, which need not be the first one copied
@@ -200,12 +214,16 @@ const offTheWords = (i) => {
 const offTheButton = (s, on) => {
   const m = MK[on]?.[String(s.click).split("@")[0]], boxes = frontWords[screen];
   if (!m || !boxes || fronts.includes(screen) || m.w > 240 || m.h > 60) return;
-  const to = clearSpot(boxes, m, openZoom());
+  // Clear of the words on every screen that shows before the pointer moves again, or at least on this one
+  const all = rests.get(s).filter((n) => !fronts.includes(n)).flatMap((n) => frontWords[n] || []);
+  const near = clearSpot(boxes, m, openZoom()), both = clearSpot([...boxes, ...all], m, openZoom());
+  const far = (p) => Math.hypot(p.k - pos.x / 1.5, p.fx - pos.y / 1.5), to = both && near && far(both) > far(near) + 160 ? near : both || near;
   if (to) glideTo(to, shownAt + 0.35); // during the wait that follows, so the video is no longer for it
 };
 
+const costs = []; // how long each step takes, for when the video is too long
 for (const [i, s] of steps.entries()) {
-  const before = shows.length;
+  const before = shows.length, began = cur;
   if (s.screen) cur = show(s.screen, cur);
   else if (s.caption !== undefined) {
     const last = captions[captions.length - 1];
@@ -231,7 +249,7 @@ for (const [i, s] of steps.entries()) {
     if (rests.has(s)) offTheButton(s, on);
   } else if (s.type !== undefined) {
     const on = s.on || screen; if (on !== screen) cur = show(on, cur);
-    const secs = s.seconds || Math.min(3, Math.max(0.5, s.type.length * 0.055));
+    const secs = s.seconds || typing(s);
     const atp = s.at ? place(on, s.at) : null;
     // Nothing is typed while the camera moves: outside the picture it waits until the camera is back out, inside it until
     // the camera has arrived, and then the camera stays until the last letter
@@ -243,6 +261,15 @@ for (const [i, s] of steps.entries()) {
     const m = atp && MK[on]?.[atp.k], x = pos.x / 1.5, y = pos.y / 1.5;
     const over = m && x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h;
     if (m && !over) cur = glideTo(atp, cur) + 0.15;
+    if (m && !s.stay && s.words) {
+      // In the field, but where the words are about to be: past the last one, or under the field when it is full
+      const t = s.words, px = pos.x / 1.5;
+      if (px < t.x + t.w + 6) {
+        const past = t.x + t.w + 14, fits = past < m.x + m.w - 4;
+        const to = fits ? { x: past, y: m.y + m.h / 2 } : { x: m.x + m.w - 6, y: m.y + m.h + 8 };
+        if (to.y < view.height - 20 && (!openZoom() || inPic(openZoom(), to))) { cur = Math.max(cur, glideTo({ on: null, k: +to.x.toFixed(1), fx: +to.y.toFixed(1) }, cur) - 0.3); atp.off = !fits; }
+      }
+    }
     const w = s.spot;
     if (w && !s.at && !s.stay && w.box.h) {
       const b = w.box, onIt = pos.x / 1.5 >= b.x && pos.x / 1.5 <= b.x + b.w && pos.y / 1.5 >= b.y && pos.y / 1.5 <= b.y + b.h;
@@ -261,7 +288,7 @@ for (const [i, s] of steps.entries()) {
     const words = w && (w.text || w.box);
     if (words || m) happens.push(["type", s.type, cur, cur + secs, words ? { x: words.x + words.w / 2, y: words.y + words.h / 2 } : { x: m.x + m.w / 2, y: m.y + m.h / 2 }]);
     // The text cursor shows only over something you can type in: that field, or the writing area below the top bars
-    const beam = m ? true : !!s.canvas && pos.y / 1.5 > 96 && pos.x / 1.5 < view.width - 280;
+    const beam = m ? !atp.off : !!s.canvas && pos.y / 1.5 > 96 && pos.x / 1.5 < view.width - 280;
     types.push({ beam, s: on, sel: s.into, at: atp && [atp.k, atp.fx, atp.fy], text: s.type, a: +cur.toFixed(2), b: +(cur + secs).toFixed(2), canvas: !!s.canvas, start: s.start, seed: types.length * 7 + 3 });
     if (!s.into && !s.at) problems.push(`typing "${s.type}" needs into: a selector, or at: a place`);
     if (/editor-post-title/.test(s.into || "") && copied(on).includes(s.type.replace(/&/g, "&amp;")))
@@ -312,6 +339,7 @@ for (const [i, s] of steps.entries()) {
   }
   else problems.push("not a step: " + JSON.stringify(s));
   if (shows.length > before) offTheWords(i);
+  costs.push([cur - began, s]);
 }
 const OUTRO = +(Math.max(cur, ...zooms.map((z) => z[3])) + 1.2).toFixed(2), END = +(OUTRO + 2.7).toFixed(2);
 if (captions.length) captions[captions.length - 1][2] = OUTRO - 0.2;
@@ -325,12 +353,32 @@ if (far) for (const [p, scale, a, b] of zooms) {
   }
 }
 if (String(card.title || "").length > 62) notes.push(`the opening title is ${card.title.length} characters: over about 60 takes three lines. Up to 33 fits on one`);
+if (problems.length && ASK) { console.log("Length: not worked out yet. Fix these in steps.mjs (or the flow's snap places):\n  " + [...new Set(problems)].join("\n  ")); process.exit(0); }
 if (problems.length) { console.error("Fix these in steps.mjs (or the flow's snap places):\n  " + [...new Set(problems)].join("\n  ")); process.exit(1); }
-if (notes.length) console.log("Worth a look in steps.mjs:\n  " + [...new Set(notes)].join("\n  "));
+if (notes.length && !ASK) console.log("Worth a look in steps.mjs:\n  " + [...new Set(notes)].join("\n  "));
 
 // The length, before anything is rendered: over the limit, or not what the opening card says
 const tooLong = [];
-if (limit && END > limit) tooLong.push(`The video would be ${END} s, over the ${limit} s limit in steps.mjs. Cut a step or shorten the waits, zooms and typing (seconds:).`);
+// Where the time goes: by caption, and the single steps that take longest
+const name = (s) => { const [k] = ["type", "click", "point", "zoom", "scroll", "press", "wait", "screen"].filter((k) => s[k] !== undefined); return k === "wait" ? `wait: ${s.wait}` : `${k}: ${JSON.stringify(s[k]).slice(0, 44)}`; };
+const whereItGoes = () => {
+  const list = captions.map(([w, a, b]) => [b - a, `"${w}"`]);
+  const long = costs.map(([d, s], i) => [d, s, i]).filter(([d, s]) => s.caption === undefined && d > 0.05).sort((a, b) => b[0] - a[0]).slice(0, 6);
+  const under = (i) => { for (let k = i; k >= 0; k--) if (steps[k].caption !== undefined) return ` (under "${steps[k].caption}")`; return ""; };
+  const waits = steps.reduce((t, s) => t + (s.wait || 0), 0);
+  // What seconds: adds to a typed step, over leaving it off
+  const slow = steps.filter((s) => s.type !== undefined && s.seconds > typing(s) + 0.1).map((s) => `{ type: ${JSON.stringify(s.type).slice(0, 30)}, seconds: ${s.seconds} } takes ${typing(s).toFixed(1)} s without seconds:`);
+  return ["  By caption:", ...list.map(([d, w]) => `    ${d.toFixed(1).padStart(5)} s  ${w}`), `    ${(intro + 0.4 + END - OUTRO + 0.2).toFixed(1).padStart(5)} s  the opening and closing cards (fixed)`,
+    "  The longest steps:", ...long.map(([d, s, i]) => `    ${d.toFixed(1).padStart(5)} s  { ${name(s)} }${under(i)}`),
+    `  All the waits together: ${waits.toFixed(1)} s`, ...slow.map((l) => "  " + l)].join("\n");
+};
+if (ASK) {
+  const over = limit && END > limit;
+  console.log(`Length: ${args[1] ? "about " : ""}${args[1] ? Math.round(END) : END} s with steps.mjs as it is${limit ? `, ${over ? "OVER" : "inside"} the ${limit} s limit` : ""}.`);
+  if (over) console.log(whereItGoes());
+  process.exit(0);
+}
+if (limit && END > limit) tooLong.push(`The video would be ${END} s, ${(END - limit).toFixed(1)} s over the ${limit} s limit in steps.mjs. Shorten or cut the steps that take longest:\n${whereItGoes()}`);
 if (card.kicker) card.kicker = String(card.kicker).replace(/\{seconds\}/g, String(Math.max(5, Math.round(END / 5) * 5)));
 const said = (String(card.kicker || "").match(/\bin (\d+) ?(?:seconds|secs|s)\b/i) || [])[1];
 if (said && Math.abs(END - said) > 5) tooLong.push(`The opening card says "${card.kicker}" but the video would be ${END} s. Write "{seconds}" in place of the number and it is filled in.`);
