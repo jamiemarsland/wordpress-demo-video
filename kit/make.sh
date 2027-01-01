@@ -51,6 +51,8 @@ else
     [ "$i" -ge 20 ] && ! starting && break
     sleep 3
   done
+  # It answers, but with errors: starting a second one on the same port would not help
+  if [ -z "$UP" ]; then c="$(curl -s -L -m 20 -c /dev/null -b /dev/null -o /dev/null -w '%{http_code}' "$WP/wp-admin/" 2>/dev/null || true)"; case "$c" in 5*) echo "The WordPress at $WP is running but answers with an error ($c). Stop the start.sh you started and run it again."; exit 1;; esac; fi
   [ -n "$UP" ] || { echo "No signed-in WordPress at $WP. Start one first, in the background:"; echo "  \"$KIT/start.sh\" ${WPPORT:-9400}"; exit 1; }
 fi
 [ -d "$KIT/node_modules/playwright-core" ] || (cd "$KIT" && npm install --silent)

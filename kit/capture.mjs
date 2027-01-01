@@ -15,6 +15,7 @@ import { mkdir, writeFile, rm } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { findChrome } from "./chrome.mjs";
 import { explore as exploreScreen } from "./explore.mjs";
+import { siteIdentity } from "./helpers.mjs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -242,6 +243,25 @@ export async function run(flowFile, outArg) {
     // flow listens for them itself.
     // A WordPress that isn't signed in sends every screen to the login page, and the flow then fails somewhere
     // unrelated. Say why, once, as soon as it happens.
+    // WordPress's own error for a refused request is a plain object, and Playwright reports that as "page.evaluate: Object".
+    // Keep what WordPress last answered with an error, and say that instead.
+    let refused = null;
+    page.on("response", (r) => {
+      if (r.status() < 400 || !/\/wp-json\/|rest_route=/.test(r.url())) return;
+      const q = r.request();
+      refused = { what: (q.headers()["x-http-method-override"] || q.method()) + " " + decodeURIComponent(r.url().replace(/^https?:\/\/[^/]+/, "").split(/[?&]_locale/)[0]), status: r.status(),
+        said: r.text().then((t) => { try { return JSON.parse(t).message || ""; } catch (e) { return t.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160); } }).catch(() => "") };
+    });
+    const evaluate = page.evaluate.bind(page);
+    page.evaluate = async (...args) => {
+      refused = null;
+      try { return await evaluate(...args); } catch (e) {
+        if (!refused || !/^(page\.evaluate: )?Object\b/.test(e.message || "")) throw e;
+        const said = await refused.said;
+        const err = new Error(`WordPress answered ${refused.status} to ${refused.what}${said ? ": " + said : ""}` + (refused.status >= 500 ? " (if it keeps happening, start WordPress again)" : ""));
+        err.status = refused.status; throw err;
+      }
+    };
     let toldLogin = false;
     page.on("framenavigated", (f) => {
       if (toldLogin || f !== page.mainFrame() || !/\/wp-login\.php/.test(f.url())) return;
@@ -254,6 +274,23 @@ export async function run(flowFile, outArg) {
       if (page.listenerCount("dialog") === 1) d.dismiss().catch(() => {});
     });
   }
+  // The test site's address never shows: `export const address = "rye.blog"` in the flow says what stands in its place,
+  // whole, inside a link's own query, or bare. The flow's own `replace` rules come first. A site on this computer gets a
+  // stand-in when the flow names none; any other site keeps its own address.
+  const host = new URL(WP).host, local = /^(127\.0\.0\.1|localhost|\[::1\])(:|$)/.test(host);
+  const address = app ? null : flow.address ? String(flow.address).replace(/^https?:\/\//, "").replace(/\/+$/, "") : local && !flow.replace ? "your-site.blog" : null;
+  if (address && !flow.address) console.log('  The site\'s address shows as your-site.blog. To choose one: export const address = "rye.blog" in flow.mjs.');
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const rules = [...(flow.replace || []), ...(address ? [
+    [new RegExp("https?://" + esc(host), "g"), "https://" + address],
+    [new RegExp("https?%3A%2F%2F" + esc(encodeURIComponent(host)), "gi"), "https%3A%2F%2F" + address],
+    [new RegExp(esc(host), "g"), address],
+  ] : [])];
+  // What gives a new WordPress away, told once at the end with the screens it is on
+  const leftovers = [
+    { on: [], find: /My WordPress Website/, say: 'the site is still called "My WordPress Website": give openEditor or siteEditor { site, user }' },
+    { on: [], find: /wp-block-pages-list__item__link[^>]*>\s*Sample Page/, say: 'WordPress\'s "Sample Page" is in the site\'s menu: await removePosts(page, ["Sample Page"], { type: "pages" }) in the setup' },
+  ];
   const fileCache = new Map();
   const states = [];
   let data = null; // anything else the flow wants the video to know
@@ -317,7 +354,7 @@ export async function run(flowFile, outArg) {
     return "css/" + name;
   }
   // The saveCss above uses this too, so it is declared as a function
-  function swapAll(text) { return (flow.replace || []).reduce((t, [from, to]) => t.replace(from, to), text); }
+  function swapAll(text) { return rules.reduce((t, [from, to]) => t.replace(from, to), text); }
   // A post that is not on a pretty address is linked as ?p=12. In the video it gets the address it would have on a real
   // site (/our-menu/), each its own, on whatever address the flow's rules put in place of the test site's.
   const slugs = new Map();
@@ -434,7 +471,8 @@ export async function run(flowFile, outArg) {
     body = body.replace(/data-capture-frame="(\d+)"/g, (m, i) => `srcdoc="${escAttr(frames[Number(i)])}"`);
     const html = `<!doctype html><html ${d.htmlAttrs}><head><meta charset="utf-8"><title>${name}</title><link rel="stylesheet" href="${css}"><style>${FREEZE}</style></head><body ${d.bodyAttrs}>${body}</body></html>`;
     await writeFile(path.join(outDir, name + ".html"), html);
-    if (!app && html.includes(new URL(WP).host)) console.warn("  the test site's address (" + new URL(WP).host + ") is still in", name + ": add a rule for it to `replace` in flow.mjs");
+    if (!app && html.includes(new URL(WP).host)) console.warn("  the test site's address (" + new URL(WP).host + ") is still in", name + ': set export const address = "..." in flow.mjs, or add a rule for it to `replace`');
+    if (!app) for (const l of leftovers) if ([d.body, ...d.frames.map((f) => f.body)].some((t) => l.find.test(t))) l.on.push(name);
     await page.screenshot({ path: path.join(outDir, name + ".png") });
     const again = states.findIndex((s) => s.name === name);
     if (again >= 0) { states.splice(again, 1); console.warn(`  "${name}" was snapped twice: the second copy replaced the first. Give one of them another name.`); }
@@ -525,10 +563,7 @@ export async function run(flowFile, outArg) {
       }
     }, { prepublish, patterns, preferences });
     await settings();
-    await page.evaluate(async ({ site, user }) => {
-      if (site) await wp.apiFetch({ path: "/wp/v2/settings", method: "POST", data: { title: site } });
-      if (user) await wp.apiFetch({ path: "/wp/v2/users/me", method: "POST", data: { name: user, nickname: user, first_name: user.split(" ")[0], last_name: user.split(" ").slice(1).join(" ") } });
-    }, { site, user });
+    await siteIdentity(page, { site, user });
     await page.waitForTimeout(800);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForSelector(".editor-header", { timeout: 90000 });
@@ -555,6 +590,7 @@ export async function run(flowFile, outArg) {
     await writeFile(path.join(outDir, "states.js"), "window.__captured = window.__captured || {};\nwindow.__captured[" + JSON.stringify(flow.name) + "] = " + JSON.stringify(summary) + ";\n");
     await browser.close(); // for an app this only detaches; the app keeps running
   }
+  for (const l of leftovers) if (l.on.length) console.warn(`  On ${[...new Set(l.on)].join(", ")}: ${l.say}.`);
   console.log("Done:", outDir);
 }
 

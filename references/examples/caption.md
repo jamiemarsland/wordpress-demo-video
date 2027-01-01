@@ -12,13 +12,13 @@ import { fileURLToPath } from "node:url";
 import { away, uploadMedia, pickFromLibrary, steadyToolbar, inserterShot, closeInserter, addNew, addCaption, sidebarTab, removePosts, frontPage } from "./.kit/helpers.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const name = "caption-on-image";
-// export const replace = ...: keep the template's, with your own site address in it
+export const address = "rye.blog"; // what the video shows in place of the test site's address
 
 export default async function ({ page, snap, openEditor, WP }) {
   const who = { site: "Rye", user: "Maya Ferreira" };
   // Setup, not shown
   await openEditor("/wp-admin/post-new.php", who);
-  await removePosts(page, ["Our loaves"], { type: "pages" });
+  await removePosts(page, ["Our loaves", "Sample Page"], { type: "pages" });
   await uploadMedia(page, path.join(here, "loaves.png"), { title: "Two loaves", alt: "Two scored loaves" });
 
   const canvas = await addNew(page, WP, snap, openEditor, { type: "page", ...who }, "pages");

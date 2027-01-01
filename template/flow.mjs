@@ -8,13 +8,9 @@ export const copy = {
   body: "We landed with no plan beyond good coffee and a long walk. By Friday, Lisbon had rearranged our idea of a holiday.",
 };
 
-// The local test site's address never appears in the video, whichever port it runs on.
+// What the video shows in place of the local test site's address, whichever port it runs on.
 // Each post's own address (?p=12) becomes the one it would have on a real site (/notes-from-a-week-in-lisbon/) by itself.
-export const replace = [
-  [/https?:\/\/127\.0\.0\.1:\d+/g, "https://atlasandink.blog"],
-  [/https?%3A%2F%2F127\.0\.0\.1%3A\d+/gi, "https%3A%2F%2Fatlasandink.blog"], // the same address inside a link (log out)
-  [/127\.0\.0\.1:\d+/g, "atlasandink.blog"],
-];
+export const address = "atlasandink.blog";
 
 export default async function ({ page, snap, openEditor }) {
   const canvas = await openEditor("/wp-admin/post-new.php", { site: copy.site, user: copy.author });

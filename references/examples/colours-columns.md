@@ -9,12 +9,12 @@ About 40 seconds. The colour picker closes with Escape. A second column is click
 ```js
 import { away, siteEditor, openStyles, setPaletteColor, saveSiteEditor, activateTheme, resetStyles, removePosts, addNew, inserterShot, closeInserter, steadyToolbar, quickInsert } from "./.kit/helpers.mjs";
 export const name = "colours-columns";
-// export const replace = ...: keep the template's, with your own site address in it
+export const address = "rye.blog"; // what the video shows in place of the test site's address
 export default async function ({ page, snap, openEditor, WP }) {
   const who = { site: "Rye", user: "Maya Ferreira" };
   await activateTheme(page, WP, "twentytwentyfive");
   await openEditor("/wp-admin/post-new.php", who);
-  await resetStyles(page); await removePosts(page, ["Opening hours"], { type: "pages" });
+  await resetStyles(page); await removePosts(page, ["Opening hours", "Sample Page"], { type: "pages" });
   await siteEditor(page, WP, who);
   await openStyles(page, snap, { before: "menu" });
   await setPaletteColor(page, snap, "Accent 1", "#E5482D", "palette");

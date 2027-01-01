@@ -376,10 +376,14 @@ export async function siteIdentity(page, { site, user, ...odd } = {}) {
   only("siteIdentity", odd, "site and user");
   if (!site && !user) return;
   await api(page);
-  await page.evaluate(async ({ site, user }) => {
+  const set = () => page.evaluate(async ({ site, user }) => {
     if (site) await wp.apiFetch({ path: "/wp/v2/settings", method: "POST", data: { title: site } });
     if (user) await wp.apiFetch({ path: "/wp/v2/users/me", method: "POST", data: { name: user, nickname: user, first_name: user.split(" ")[0], last_name: user.split(" ").slice(1).join(" ") } });
   }, { site, user });
+  // A busy test WordPress can fail a request that works a moment later. One that is refused (4xx) will be refused again
+  for (let i = 1; ; i++) {
+    try { return await set(); } catch (e) { if (i === 3 || (e.status && e.status < 500)) throw new Error("Could not set the site's name and yours: " + (e.message || e).split("\n")[0]); await page.waitForTimeout(1500); }
+  }
 }
 
 // Open the Site Editor at its menu (Styles, Navigation, Pages...), with the welcome guides off. Use this, not

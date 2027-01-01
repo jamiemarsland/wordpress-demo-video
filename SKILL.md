@@ -39,7 +39,8 @@ install software for them without asking.
 
    Use your tool's own background option, not `&` or `nohup`: those can end
    with the shell. It is a throwaway WordPress (Playground), and tries again by
-   itself if the newest release will not install. **Go straight on: `make.sh`
+   itself if the newest release will not install or comes up broken. Several
+   can run at once, each on its own port: they take turns to start. **Go straight on: `make.sh`
    waits until it is up and signed in**, and says why if it is not. Don't
    write your own check. On another port, give the same one to `make.sh` as
    `PORT=<port>`. When the demo is done, stop only the one you started, by its
@@ -92,7 +93,7 @@ install software for them without asking.
 
 5. **Make it**: `<this skill>/kit/make.sh <demo folder>` copies, checks,
    renders and audits. `VIDEO=demo.mp4` names the video (by default
-   `<folder>.mp4`).
+   `<folder>.mp4`). It can take over 2 minutes: run it in the background.
    - `make.sh --capture`: only copies the screens. Places are in `states.json`.
    - `make.sh --scene`: no new copy, for a change to `steps.mjs` only (about 40 seconds).
 
@@ -213,14 +214,17 @@ button showing busy, a value that follows the typing elsewhere).
 - **A colour on a Group** has no padding round the words unless you add it, so
   they touch its edge. `box.md` shows padding; leave it out if time is short.
 - **The front of the site** has WordPress's "Sample Page" in its menu:
-  `removePosts(page, ["Sample Page"], { type: "pages" })` in the setup.
+  `removePosts(page, ["Sample Page"], { type: "pages" })` in the setup, as the
+  examples do. The Site Editor's preview shows it too. The capture says at the
+  end if it, or the name "My WordPress Website", is still on a screen.
 - **Enter after a heading starts a paragraph**, in a column or group too. Snap
   after each.
 - **A list of posts (Query Loop)** holds a hidden second copy of one post, so
   use `queryPost` and `selectInQuery`, not `.first()`.
-- **Addresses are tidied for you**: each post gets its own (`/our-menu/`), and
-  the template's `replace` keeps `127.0.0.1` out. The capture warns if it is
-  still there.
+- **Addresses are tidied for you**: `export const address = "rye.blog"` in the
+  flow is what the video shows in place of the test site's `127.0.0.1`, and each
+  post gets its own (`/our-menu/`). `export const replace = [[/pattern/g,
+  "text"]]` is only for other text to swap.
 - **A plugin, another language, an editor preference** ("spotlight mode") or a
   YouTube player: read `references/setup.md`. A plugin goes in when WordPress
   starts: `start.sh 9400 --blueprint=blueprint.json`, with `"login": true` in it.
@@ -260,7 +264,7 @@ the screen before the first click, with that click's place on it.
 | `saveSiteEditor(page, snap, as)`: Save, then the panel that asks again | `<as>-before` (`save`), `<as>-review` (`save`, `confirm`), `<as>-saved` (`notice`) |
 | `selectInQuery(page, canvas, snap, "Sunday loaf", ".wp-block-post-featured-image", as, { places })`: a block inside one post of a Query Loop. It takes two clicks: the first selects the Post Template | `<as>-list` (`block`), `<as>-post` (`block`), `<as>` (`block`, and your places) |
 | `openPanel(page, "Dimensions", { add: "Minimum height", snap, as })`: turns on a setting its panel hides, shown. Nothing is snapped if it is there already | `<as>-before` (`options`), `<as>-menu` (`add`), `<as>-added`, then Escape as above |
-| `publishIt(page, snap, as, { before, places })`: Publish, or Save on a post already published, and its notice. Returns the address | `before` (`publish`, and your places), `<as>` (`view`, `publish`) |
+| `publishIt(page, snap, as, { before, places })`: Publish, or Save on a post already published, and its notice. Returns the address | `before` (`publish`, and your places), `<as>` (`view`, `publish`). Places can also go straight in: `{ before: "rounded", radius }` |
 | `followLink(page, snap, "Recipes", as, { from: url, before: "live", places: { post: locator } })`: a link on the front of the site, by its words: a post's category, a menu item. `from` opens the page it is on, so no `frontPage` first | `before`, or `<as>-before` (`link`), `<as>` (your `places`, on the page it leads to) |
 | `frontPage(page, snap, url, as, places, y, { toolbar })`: the site as a visitor sees it, pictures loaded, admin toolbar hidden unless `toolbar: true` | `<as>` (your places) |
 
@@ -270,7 +274,7 @@ the screen before the first click, with that click's place on it.
 | --- | --- |
 | `away(page)` | Moves the mouse where it leaves no hover look. Call it before a snap |
 | `const border = await openPanel(page, "Border", { add: "Radius" })` | A sidebar panel by its heading, scrolled into view. `add` turns on a setting it hides, off camera: to show it, see above |
-| `const radius = await field(border, "Radius")` | A box in a panel by its label (the Border panel's first box is the width). Then `snap("border", { radius })` |
+| `const radius = await field(border, "Radius")` | A box in a panel by its label (the Border panel's first box is the width). It may hold a value already: Radius starts at the theme's own, 5 in Twenty Twenty-Five on some blocks. Then `snap("border", { radius })` |
 | `await fillField(page, radius, "24")` | Types over what a field already holds. In the scene: `{ click: "radius" }, { type: "24", at: "radius", then: "rounded" }` |
 | `queryPost(canvas, "Sunday loaf")` | One post in a Query Loop, the visible one |
 | `steadyToolbar(page)` | Hides the floating block toolbar; `steadyToolbar(page, false)` shows it again |

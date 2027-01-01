@@ -9,12 +9,13 @@ About 35 seconds. Note `press: "Enter"` (the Add Category button is below the ed
 ```js
 import { away, addCategory, removeCategories, removePosts, steadyToolbar, inserterShot, closeInserter, tickCategory, activateTheme, publishIt, followLink } from "./.kit/helpers.mjs";
 export const name = "allb";
-// export const replace = ...: keep the template's, with your own site address in it
+export const address = "rye.blog"; // what the video shows in place of the test site's address
 export default async function ({ page, snap, openEditor, WP }) {
   const who = { site: "Rye", user: "Maya Ferreira" };
   await activateTheme(page, WP, "twentytwentyfive");
   await openEditor("/wp-admin/post-new.php", who);
-  await removePosts(page, ["Sunday loaf"]); await removeCategories(page, ["Recipes"]);
+  await removePosts(page, ["Sunday loaf"]); await removePosts(page, ["Sample Page"], { type: "pages" }); // WordPress's own, in the site's menu
+  await removeCategories(page, ["Recipes"]);
   await addCategory(page, WP, snap, "Recipes", "cat-new");
   const canvas = await openEditor("/wp-admin/post-new.php", who);
   const title = canvas.locator(".editor-post-title");
@@ -42,10 +43,10 @@ export const steps = [
   { screen: "cat-new-posts" }, { caption: "Add a category" }, { click: "categories", then: "cat-new-form" }, { type: "Recipes", at: "name", then: "cat-new-typed" },
   { press: "Enter", then: "cat-new" }, { zoom: "row@0.25,0.5", scale: 1.35, seconds: 1.3, hold: true }, { click: "addPost", then: "empty" },
   { caption: "Write a post" }, { click: "title@0.16,0.55" }, { type: "Sunday loaf", into: ".editor-post-title", canvas: true, then: "titled" },
-  { click: "plus", then: "inserter-open" }, { type: "quote", at: "search", then: "inserter" }, { click: "item", then: "quote-added" }, { click: "close", then: "quote-empty" },
+  { caption: "Add a quote" }, { click: "plus", then: "inserter-open" }, { type: "quote", at: "search", then: "inserter" }, { click: "item", then: "quote-added" }, { click: "close", then: "quote-empty" },
   { type: "Good bread takes time.", into: "blockquote p", canvas: true, then: "quoted" },
-  { caption: "Tick it" }, { screen: "cat-before" }, { click: "postTab", then: "cat-tab" }, { scroll: "cat-panel" }, { click: "panel", then: "cat-open" }, { click: "box", then: "cat" },
-  { click: "publish", then: "published" }, { click: "view", then: "live" }, { wait: 0.6 },
+  { caption: "Tick its category" }, { screen: "cat-before" }, { click: "postTab", then: "cat-tab" }, { scroll: "cat-panel" }, { click: "panel", then: "cat-open" }, { click: "box", then: "cat" },
+  { caption: "Publish" }, { click: "publish", then: "published" }, { click: "view", then: "live" }, { wait: 0.6 },
   { caption: "See it in Recipes" }, { click: "link", then: "archive" }, { wait: 1.5 },
 ];
 ```

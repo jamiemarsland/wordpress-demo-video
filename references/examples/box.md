@@ -9,13 +9,13 @@ About 40 seconds. A Group's sidebar has no Settings and Styles tabs in 7.2: `sid
 ```js
 import { away, addNew, inserterShot, closeInserter, steadyToolbar, pickGroupLayout, sidebarTab, pickColor, openPanel, field, fillField, quickInsert, removePosts, activateTheme, resetStyles, publishIt, frontPage } from "./.kit/helpers.mjs";
 export const name = "notice-box";
-// export const replace = ...: keep the template's, with your own site address in it
+export const address = "rye.blog"; // what the video shows in place of the test site's address
 export default async function ({ page, snap, openEditor, WP }) {
   const who = { site: "Rye", user: "Maya Ferreira" };
   await activateTheme(page, WP, "twentytwentyfive");
   await openEditor("/wp-admin/post-new.php", who);
   await resetStyles(page); // Accent 1 as the theme has it, whatever an earlier demo did
-  await removePosts(page, ["Visit us"], { type: "pages" });
+  await removePosts(page, ["Visit us", "Sample Page"], { type: "pages" });
 
   const canvas = await addNew(page, WP, snap, openEditor, { type: "page", ...who }, "pages");
   const title = canvas.locator(".editor-post-title");

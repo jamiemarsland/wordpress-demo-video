@@ -12,14 +12,14 @@ import { fileURLToPath } from "node:url";
 import { away, uploadMedia, steadyToolbar, removePosts, removeCategories, ensurePost, activateTheme, selectInQuery, followLink, publishIt } from "./.kit/helpers.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const name = "missing-picture";
-// export const replace = ...: keep the template's, with your own site address in it
+export const address = "rye.blog"; // what the video shows in place of the test site's address
 const para = (t) => `<!-- wp:paragraph --><p>${t}</p><!-- /wp:paragraph -->`;
 export default async function ({ page, snap, openEditor, WP }) {
   const who = { site: "Rye", user: "Maya Ferreira" };
   // Setup, not shown: three posts, one with a picture only in its text, and a page that lists them
   await activateTheme(page, WP, "twentytwentyfive");
   await openEditor("/wp-admin/post-new.php", who);
-  await removePosts(page, { all: true }); await removePosts(page, ["Journal"], { type: "pages" }); await removeCategories(page, ["Recipes"]);
+  await removePosts(page, { all: true }); await removePosts(page, ["Journal", "Sample Page"], { type: "pages" }); await removeCategories(page, ["Recipes"]);
   const cat = await page.evaluate(async () => (await wp.apiFetch({ path: "/wp/v2/categories", method: "POST", data: { name: "Recipes" } })).id);
   const loaves = await uploadMedia(page, path.join(here, "bread.png"), { title: "Two loaves", alt: "Two loaves" });
   const coffee = await uploadMedia(page, path.join(here, "coffee.png"), { title: "Coffee", alt: "A cup of coffee" });

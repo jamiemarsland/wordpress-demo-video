@@ -432,7 +432,8 @@ const story = `      /* ── The demo: written by kit/steps.mjs from steps.mjs
           const a = top(flip ? n : twin), b = top(flip ? twin : n);
           if (a !== b) list.push({ node, a, b, kids: [...node.children].map((c, i) => [c, c.style.translate, !!(c.style.translate || (n.children[i] && n.children[i].style.translate))]) });
         });
-        return list;
+        // Nothing found: the copied page may still be loading, so look again on the next frame
+        return list.length ? list : null;
       };
       const keys = D.types.map((y) => keyTimes(y.text, y.a, y.b, y.seed));
       render = (t) => {
@@ -460,7 +461,7 @@ const story = `      /* ── The demo: written by kit/steps.mjs from steps.mjs
         });
         for (const s of D.scrolls) {
           const [from, to, a, b] = s;
-          if (!s.found) { s.found = panels(from, to); if (!s.found) continue; }
+          if (!s.found) { if (t < a || t >= b + 0.3) continue; s.found = panels(from, to); if (!s.found) continue; }
           const p = Math.max(0, Math.min(1, (t - a) / (b - a))), e = p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p);
           // Until the scroll, and once it is long over, the screen looks as it was copied
           const during = t >= a && t < b + 0.3;
