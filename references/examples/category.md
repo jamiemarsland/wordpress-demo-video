@@ -1,4 +1,4 @@
-# A new category, then a post put in it
+# A new category, a post put in it, then the category's page
 
 Captured on WordPress 7.2 with Gutenberg 24.7 and rendered as written here. The helpers' snaps and places are in the table in `SKILL.md`.
 
@@ -7,11 +7,12 @@ About 35 seconds. Note `press: "Enter"` (the Add Category button is below the ed
 `flow.mjs`:
 
 ```js
-import { away, addCategory, removeCategories, removePosts, steadyToolbar, inserterShot, closeInserter, tickCategory, frontPage } from "./.kit/helpers.mjs";
+import { away, addCategory, removeCategories, removePosts, steadyToolbar, inserterShot, closeInserter, tickCategory, activateTheme, publishIt, followLink } from "./.kit/helpers.mjs";
 export const name = "allb";
 // export const replace = ...: keep the template's, with your own site address in it
 export default async function ({ page, snap, openEditor, WP }) {
   const who = { site: "Rye", user: "Maya Ferreira" };
+  await activateTheme(page, WP, "twentytwentyfive");
   await openEditor("/wp-admin/post-new.php", who);
   await removePosts(page, ["Sunday loaf"]); await removeCategories(page, ["Recipes"]);
   await addCategory(page, WP, snap, "Recipes", "cat-new");
@@ -27,10 +28,9 @@ export default async function ({ page, snap, openEditor, WP }) {
   await page.keyboard.type("Good bread takes time.", { delay: 15 });
   await snap("quoted");
   await tickCategory(page, snap, "Recipes", "cat");
-  await page.locator(".editor-header__settings .editor-post-publish-button__button").click();
-  const notice = page.locator(".components-snackbar").first(); await notice.waitFor({ timeout: 30000 }); await page.waitForTimeout(900); await away(page);
-  const view = notice.getByRole("link"); await snap("published", { view });
-  await frontPage(page, snap, await view.getAttribute("href"), "live", { h: page.locator("h1").first() });
+  const url = await publishIt(page, snap, "published");
+  // The post as a visitor sees it ("live"), then the category's page, from the post's own link
+  await followLink(page, snap, "Recipes", "archive", { from: url, before: "live" });
 }
 ```
 
@@ -45,6 +45,7 @@ export const steps = [
   { click: "plus", then: "inserter-open" }, { type: "quote", at: "search", then: "inserter" }, { click: "item", then: "quote-added" }, { click: "close", then: "quote-empty" },
   { type: "Good bread takes time.", into: "blockquote p", canvas: true, then: "quoted" },
   { caption: "Tick it" }, { screen: "cat-before" }, { click: "postTab", then: "cat-tab" }, { scroll: "cat-panel" }, { click: "panel", then: "cat-open" }, { click: "box", then: "cat" },
-  { click: "publish", then: "published" }, { click: "view", then: "live" }, { wait: 1 },
+  { click: "publish", then: "published" }, { click: "view", then: "live" }, { wait: 0.6 },
+  { caption: "See it in Recipes" }, { click: "link", then: "archive" }, { wait: 1.5 },
 ];
 ```

@@ -52,15 +52,16 @@ install software for them without asking.
    first time the kit is used on a machine, run `make.sh` on it unchanged, to
    prove the setup works. After that, skip this.
 
-   **Then read the finished demo nearest to the task**, and only that one:
+   **Then read the finished demo nearest to the task**, and only that one (two
+   when the task joins two):
 
    | Demo in `references/examples/` | It shows |
    | --- | --- |
    | `caption.md` | An image from the library, its caption, a sidebar setting seen with what it changes |
-   | `category.md` | A new category, a Quote block, the category ticked |
+   | `category.md` | A new category, a Quote block, the category ticked, published, then the category's page |
    | `colours-columns.md` | A colour in the Site Editor, then a page with two columns |
    | `query-loop.md` | A setting on a list of posts, then links followed on the site |
-   | `box.md` | A Group with a heading and paragraph in it: background colour, padding, rounded corners |
+   | `box.md` | A Group with a heading and paragraph in it: background colour, padding, rounded corners. Published, then opened with View Page |
 
    For a task that joins two of them, put one flow after the other in one
    file, give the screens names that don't clash, and cut across with
@@ -73,13 +74,18 @@ install software for them without asking.
    the flow works on any port. Name a screen for what it shows; the capture
    stops if a name is one of the scene's own (`caption`, `pointer`, `bg`).
 
-   **On a screen you don't know, explore it: don't guess names or write probe
-   scripts.** `make.sh --explore <demo folder>` runs the flow (about 3 seconds
-   a screen) and copies nothing. For each snap, `explore/explore-<snap>.txt`
-   lists every button, link, field and tab in view with its exact name, state
-   and a checked Playwright locator, and the blocks as a tree; the `.png` has
-   the same numbers on it. **When a flow fails**, read
-   `explore/explore-failed.txt` first: it is the screen it stopped on.
+   **When the examples and helpers below cover the task, go straight to step 4,
+   then `make.sh`.** Don't explore first to be sure: that runs the whole task
+   an extra time, a minute or more, and the capture does the same checks. If a
+   flow fails, the capture stops there and writes that screen to
+   `explore/explore-failed.txt`: read it first.
+
+   **Explore only for a screen neither covers**, rather than guess names or
+   write probe scripts. Write the flow up to that screen with a `snap` on it
+   and run `make.sh --explore <demo folder>`, which copies nothing.
+   `explore/explore-<snap>.txt` lists every button, link, field and tab in view
+   with its exact name, state and a checked Playwright locator, and the blocks
+   as a tree; the `.png` has the same numbers on it.
 
 4. **Write the scene as steps** in `steps.mjs` (`new.sh` keeps the template's
    as `steps.example.mjs`). See "Steps" below.
@@ -130,8 +136,8 @@ export const steps = [
 | `{ wait: 1 }` | Holds |
 
 Click, point, type and zoom steps take `on: "name"`, the screen their place is
-marked on, when that is not the one showing. Every place must be given to `snap()` on that screen;
-the tool names any that are missing.
+marked on, when that is not the one showing. Every place must be given to
+`snap()` on that screen; the tool names any that are missing.
 
 - **Type on the screen from before the typing, and use `then:` for the one
   after it.** A copy that already holds the text gives it away: a title shows in
@@ -143,16 +149,16 @@ the tool names any that are missing.
   or a step outside it. `hold: true` waits for the camera to come back out: use
   it only when nothing is typed or clicked in the zoom.
 - **Zooming on two places** needs both marked on the same screen. Name part of
-  a large one: `"photo@0.7,0.9"`. Too far apart, the camera stays still and
-  the run says so. Near the window's edge a zoom shows a strip of the
+  a large one: `"photo@0.7,0.9"`. Aimed near an edge or corner
+  (`"photo@0.9,0.1"`), the zoom keeps that corner in the picture. Too far
+  apart, the camera stays still and the run says so. Near the window's edge a zoom shows a strip of the
   background beside it: that is normal, and aiming further in avoids it.
 - **The rest is done for you**: captions come up with their screen, a sidebar
   copied further down is shown scrolling there, nothing is typed while the
   camera moves, and the pointer moves off the words it would cover (`stay:
   true` on a step leaves it).
-- **Length.** `--explore` and `--capture` end with how long the video would be
-  with `steps.mjs` as it is. Over `limit`, nothing is rendered, and you are
-  told the time each caption and the longest steps take: cut there. A click
+- **Length.** Over `limit`, nothing is rendered, and you are told the time each
+  caption and the longest steps take: cut there, then `make.sh --scene`. A click
   that shows a new screen takes about 1 second; the two cards take 5.
 - `{seconds}` in the kicker is filled in, to the nearest 5. A title fits on one
   line up to about 33 characters, two up to 60.
@@ -178,9 +184,8 @@ button showing busy, a value that follows the typing elsewhere).
   scroll it into view, or press Enter in a form's field instead of its button.
 - **Flows must be safe to run twice.** `make.sh` runs again for every change.
   Start with `removePosts(page, [the titles it makes])`; `uploadMedia` and
-  `ensurePost` check for themselves. What can't be undone (a plugin installed,
-  the count of style revisions) needs a fresh WordPress: say so in a comment
-  at the top.
+  `ensurePost` check for themselves. What can't be undone (a plugin installed)
+  needs a fresh WordPress: say so in a comment at the top.
 - **`openEditor(path, { site, user })`** is for the post editor and the site
   editor (`/wp-admin/site-editor.php?canvas=edit`): give it a believable site
   name and author. It dismisses the welcome guides, closes panels an earlier
@@ -196,14 +201,19 @@ button showing busy, a value that follows the typing elsewhere).
 - **Pictures go in as setup**, not snapped. Ask the person for theirs. If they
   have none, draw stand-ins, never download any: `node <this
   skill>/kit/picture.mjs <demo folder> coffee plant` (also `bread`, `jam`,
-  `hills`, `books`, or your own SVG), and say so in the report. **Use wide
-  ones**, about 16:9: a tall one pushes its caption below the bottom edge.
-  Crop it where the subject is and say so: `ffmpeg -i in.png -vf
-  "crop=iw:iw*9/16:0:(ih-oh)*0.3" wide.png` (0 keeps the top, 1 the bottom).
+  `hills`, `books`, or your own SVG), and say so in the report. **A picture
+  the person gave you goes in whole**, also a tall one that runs off the bottom
+  of the screen. Crop it only when what the demo shows would be out of sight, as
+  a caption beneath it is, to about 16:9 where the subject is, and say so:
+  `ffmpeg -i in.png -vf "crop=iw:iw*9/16:0:(ih-oh)*0.3" wide.png` (0 keeps the top, 1 the bottom).
   Text that will lie over a picture needs a plain, dark area behind it.
 - **Columns:** choosing a layout selects the first column, so click its +
   straight away. The others take the click themselves first: click the column,
   then its +.
+- **A colour on a Group** has no padding round the words unless you add it, so
+  they touch its edge. `box.md` shows padding; leave it out if time is short.
+- **The front of the site** has WordPress's "Sample Page" in its menu:
+  `removePosts(page, ["Sample Page"], { type: "pages" })` in the setup.
 - **Enter after a heading starts a paragraph**, in a column or group too. Snap
   after each.
 - **A list of posts (Query Loop)** holds a hidden second copy of one post, so
@@ -238,7 +248,7 @@ the screen before the first click, with that click's place on it.
 | `inserterShot(page, snap, as, "image", "Image", { before })`: the block inserter, searched. Returns the item: click it | `before` (`plus`), `<as>-open` (`plus`, `search`), `<as>` (`plus`, `search`, `item`) |
 | `closeInserter(page, snap, name)`: after clicking the item. WordPress leaves the inserter open; the keyboard goes back to the new block | `name` (`close`) |
 | `quickInsert(page, snap, appender, "Paragraph", as, { before })`: the + in an empty column or group. Exact name: "Heading" is not "Heading 2" | `before` (`appender`), `<as>` (`item`). If the block was not among the suggestions the run says so, and `<as>-open` (`search`) comes first |
-| `pickGroupLayout(page, canvas, snap, "Group", as)`: a new Group asks for Group, Row, Stack or Grid | `<as>` (`layout`) |
+| `pickGroupLayout(page, canvas, snap, "Group", as)`: a new Group asks for Group, Row, Stack or Grid. Colour it straight away with `pickColor`, or write in it first | `<as>` (`layout`) |
 | `pickFromLibrary(page, snap, title, as)`: in the media window | `<as>-upload` (`tab`) only if it opened on Upload, `<as>-library` (`thumb`, `select`, `tab`), `<as>-picked` (`thumb`, `select`) |
 | `addCaption(page, canvas, snap, text, as)`: a caption for an Image block | `<as>-before` (`add`, `img`), `<as>-empty` (`cap`, `img`), `<as>` (`cap`, `img`) |
 | `sidebarTab(page, "Styles", snap, { before })`: the block sidebar's icon tabs (colours, borders and sizes are under Styles). Returns the tab, or null when the block has no tabs (a Group) | `before` (`tab`) |
@@ -250,7 +260,8 @@ the screen before the first click, with that click's place on it.
 | `saveSiteEditor(page, snap, as)`: Save, then the panel that asks again | `<as>-before` (`save`), `<as>-review` (`save`, `confirm`), `<as>-saved` (`notice`) |
 | `selectInQuery(page, canvas, snap, "Sunday loaf", ".wp-block-post-featured-image", as, { places })`: a block inside one post of a Query Loop. It takes two clicks: the first selects the Post Template | `<as>-list` (`block`), `<as>-post` (`block`), `<as>` (`block`, and your places) |
 | `openPanel(page, "Dimensions", { add: "Minimum height", snap, as })`: turns on a setting its panel hides, shown. Nothing is snapped if it is there already | `<as>-before` (`options`), `<as>-menu` (`add`), `<as>-added`, then Escape as above |
-| `followLink(page, snap, "Recipes", as, { places: { post: locator } })`: a link on the front of the site, by its words: a post's category, a menu item | `<as>-before` (`link`), `<as>` (your `places`, on the page it leads to) |
+| `publishIt(page, snap, as, { before, places })`: Publish, or Save on a post already published, and its notice. Returns the address | `before` (`publish`, and your places), `<as>` (`view`, `publish`) |
+| `followLink(page, snap, "Recipes", as, { from: url, before: "live", places: { post: locator } })`: a link on the front of the site, by its words: a post's category, a menu item. `from` opens the page it is on, so no `frontPage` first | `before`, or `<as>-before` (`link`), `<as>` (your `places`, on the page it leads to) |
 | `frontPage(page, snap, url, as, places, y, { toolbar })`: the site as a visitor sees it, pictures loaded, admin toolbar hidden unless `toolbar: true` | `<as>` (your places) |
 
 **Places and fields, not snapped**
@@ -271,11 +282,11 @@ Categories, Themes) and the front of the site can't run them, and say so.
 | Helper | What it does |
 | --- | --- |
 | `uploadMedia(page, file, { title, alt })` * | A picture into the Media Library, once; replaced when the file has changed. Returns `{ id, url }` |
-| `ensurePost(page, { title, content, type, status, featured })` * | A post or page the demo needs, found by title. `content` is block markup, `featured` a media id, `type` is `"posts"` (the default), `"pages"` or a plugin's own. Returns `{ id, link, edit }` |
+| `ensurePost(page, { title, content, type, status, featured })` * | A post or page the demo needs, found by title. `content` is block markup, `featured` a media id, `type` is `"posts"` (the default), `"pages"` or a plugin's own; `date` and `categories` (ids) work too. Returns `{ id, link, edit }` |
 | `removePosts(page, ["Opening hours"], { type: "pages" })` * | Deletes what earlier runs made, for good. `{ all: true, keep: [...] }` clears the rest too, "Hello world!" included |
 | `removeCategories(page, ["Recipes"])` * | The same for categories |
 | `activateTheme(page, WP, "twentytwentyfive")` | The test WordPress may start on another theme ("Ipsum") |
-| `resetStyles(page)` * | Colours and fonts back as the theme made them; does nothing if they are already. The count of revisions stays ("3 Revisions" in Styles), and exploring adds to it: for a clean one, start a fresh WordPress for the final copy |
+| `resetStyles(page)` * | Colours and fonts back as the theme made them; on a WordPress from `start.sh`, the count of revisions in Styles starts again too |
 | `siteEditor(page, WP, { site, user })` | Opens the Site Editor at its menu, where `openEditor` would wait for a canvas that isn't there |
 | `siteIdentity(page, { site, user })` * | Site title and name, for a screen opened with `page.goto` |
 

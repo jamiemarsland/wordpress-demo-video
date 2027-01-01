@@ -44,7 +44,9 @@ else
     gave_up && { echo "WordPress did not start:"; sed 1d "$NOTE"; exit 1; }
     if silent && ! starting; then
       [ "$i" -ge 2 ] && stopped && { echo "The WordPress that start.sh ran on port $WPPORT has stopped (a plain & or nohup can end with the shell that started it)."; break; }
-      [ "$i" -ge 5 ] && { echo "Nothing is running at $WP."; break; }
+      [ "$i" -ge 5 ] && { echo "Nothing is running at $WP."
+        # Started on another port, and PORT left off here: an easy slip
+        for n in "${TMPDIR:-/tmp}"/wp-demo-*.status; do [ -f "$n" ] && kill -0 "$(head -1 "$n" | cut -d' ' -f2)" 2>/dev/null && { p="${n##*wp-demo-}"; echo "start.sh has one on port ${p%.status}: if it is yours, put PORT=${p%.status} before make.sh."; }; done; break; }
     fi
     [ "$i" -ge 20 ] && ! starting && break
     sleep 3

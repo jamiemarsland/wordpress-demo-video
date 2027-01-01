@@ -302,7 +302,15 @@ for (const [i, s] of steps.entries()) {
     let p, scale = s.scale || 1.4;
     if (Array.isArray(s.zoom)) {
       // Several places: the camera goes in as far as it can with all of them in the picture
-      const boxes = s.zoom.map((z) => { const q = place(on, z), m = MK[on]?.[q.k]; if (!m) return null; const c = spotOf(q); if (String(z).includes("@")) return { l: c.x - 24, r: c.x + 24, t: c.y - 24, b: c.y + 24 };
+      const boxes = s.zoom.map((z) => { const q = place(on, z), m = MK[on]?.[q.k]; if (!m) return null; const c = spotOf(q); if (String(z).includes("@")) {
+          // Aimed near an edge or a corner ("photo@0.9,0.1"), that edge is what the zoom is for, so it is in the picture
+          // too, with a little of what is beside it. An edge outside the window can't be
+          const near = (v, lo, hi) => v <= 0.2 ? lo : v >= 0.8 ? hi : null, ex = near(q.fx, m.x, m.x + m.w), ey = near(q.fy, m.y, m.y + m.h);
+          const e = { l: c.x - 24, r: c.x + 24, t: c.y - 24, b: c.y + 24 };
+          if (ex !== null && ex >= 0 && ex <= view.width) { e.l = Math.min(e.l, ex - 16); e.r = Math.max(e.r, ex + 16); }
+          if (ey !== null && ey >= 0 && ey <= view.height) { e.t = Math.min(e.t, ey - 16); e.b = Math.max(e.b, ey + 16); }
+          return e;
+        }
         // A setting brings its label and its other choices with it (row, measured by the capture)
         const w = m.row || m; return { l: Math.min(m.x, w.x), r: Math.max(m.x + m.w, w.x + w.w), t: Math.min(m.y, w.y), b: Math.max(m.y + m.h, w.y + w.h) }; }).filter(Boolean);
       if (!boxes.length) continue;

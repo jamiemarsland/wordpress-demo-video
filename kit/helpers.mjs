@@ -301,16 +301,35 @@ export async function frontPage(page, snap, url, as, places = {}, y = 0, { toolb
   await page.evaluate(() => Promise.all([...document.images].map((i) => ((i.loading = "eager"), i.decode().catch(() => 0)))));
   if (y) await page.evaluate((y) => window.scrollTo(0, y < 0 ? document.body.scrollHeight : y), y);
   await page.waitForTimeout(1000); await away(page);
-  await snap(as, typeof places === "function" ? places() : places, { hover: false });
+  if (snap) await snap(as, typeof places === "function" ? places() : places, { hover: false });
+}
+
+// Publish (or Save, on a post that is published already), and wait for the notice. Snaps `before` if you name one
+// (publish), then <as> (view: the View Post or View Page link, and publish). Returns the address it leads to, for
+// frontPage or followLink. In the scene: { click: "publish", then: "published" }, { click: "view", then: "live" }.
+export async function publishIt(page, snap, as = "published", { before, places = {}, ...odd } = {}) {
+  places = placesIn("publishIt", places, odd, "before and places");
+  const publish = page.locator(".editor-header__settings .editor-post-publish-button__button");
+  if (before) { await away(page); await snap(before, { ...places, publish }, { hover: false }); }
+  await publish.click();
+  const notice = page.locator(".components-snackbar").filter({ has: page.getByRole("link") }).first();
+  await notice.waitFor({ timeout: 30000 }).catch(() => { throw new Error("publishIt: no notice with a link came up after Publish. With prepublish: true, WordPress asks again first: click that one yourself."); });
+  await page.waitForTimeout(900);
+  const view = notice.getByRole("link");
+  await away(page); await snap(as, { view, publish }, { hover: false });
+  return view.getAttribute("href");
 }
 
 // A link on the front of the site, followed: a post's category, the next page, a menu item. Snaps <as>-before (link: the
 // words to click, and your own places), then <as>, the page it leads to. `link` is the link's words, or a locator.
 // After frontPage(page, snap, url, "live"): await followLink(page, snap, "Recipes", "archive"). In the scene:
 // { screen: "archive-before" }, { click: "link", then: "archive" }. Your own places are on <as>, the page it leads to:
+// { from: url, before: "live" } opens that page first and snaps it once, as "live", ready for the click: use it in place of
+// frontPage, which would copy the same page a second time.
 // followLink(page, snap, "Recipes", "archive", { places: { post: page.getByRole("link", { name: "Sunday loaf" }) } }).
-export async function followLink(page, snap, link, as, { before = as + "-before", places = {}, toolbar = false, ...odd } = {}) {
-  places = placesIn("followLink", places, odd, "before, places and toolbar");
+export async function followLink(page, snap, link, as, { before = as + "-before", from, places = {}, toolbar = false, ...odd } = {}) {
+  places = placesIn("followLink", places, odd, "before, from, places and toolbar");
+  if (from) await frontPage(page, null, from, null, {}, 0, { toolbar });
   // The page's own link first: the menu at the top may have one of the same name
   const words = (scope) => scope.getByRole("link", { name: link, exact: true }).locator("visible=true");
   let to = link;
@@ -334,18 +353,20 @@ export async function activateTheme(page, WP, slug = "twentytwentyfive") {
 }
 
 // Put the theme's styles back as the theme made them (colours, fonts), so a flow that changes them can run twice.
-// WordPress keeps a revision of each change, and Styles shows the count ("3 Revisions"): start a fresh WordPress for the
-// final capture if that shows. Setup, not snapped. Call it from a wp-admin or editor page (it needs wp.apiFetch).
+// WordPress keeps a revision of each change, and Styles shows the count ("3 Revisions"). On a WordPress that start.sh
+// runs they go too (kit/mu-plugins/demo-kit.php); on any other site the count stays. Setup, not snapped. Call it from a wp-admin or editor page (it needs wp.apiFetch).
 export async function resetStyles(page) {
   await api(page);
   await page.evaluate(async () => {
     const t = (await wp.apiFetch({ path: "/wp/v2/themes?status=active" }))[0];
     const id = +t._links["wp:user-global-styles"][0].href.split("/").pop();
+    const forget = () => wp.apiFetch({ path: "/demo-kit/v1/styles", method: "DELETE" }).catch((e) => { if (e.code !== "rest_no_route") throw e; });
     // Already as the theme made them: saving again would only add to the count of revisions
     const now = await wp.apiFetch({ path: "/wp/v2/global-styles/" + id + "?context=edit" });
-    if (![now.styles, now.settings].some((o) => o && Object.keys(o).length)) return;
+    if (![now.styles, now.settings].some((o) => o && Object.keys(o).length)) return forget();
     // Empty objects, not empty lists: a saved empty palette ([]) hides Colors in Styles altogether
     await wp.apiFetch({ path: "/wp/v2/global-styles/" + id, method: "POST", data: { styles: {}, settings: {} } });
+    await forget();
   });
 }
 

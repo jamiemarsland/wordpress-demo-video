@@ -7,7 +7,7 @@ About 40 seconds. A Group's sidebar has no Settings and Styles tabs in 7.2: `sid
 `flow.mjs`:
 
 ```js
-import { away, addNew, inserterShot, closeInserter, steadyToolbar, pickGroupLayout, sidebarTab, pickColor, openPanel, field, fillField, quickInsert, removePosts, activateTheme, resetStyles, frontPage } from "./.kit/helpers.mjs";
+import { away, addNew, inserterShot, closeInserter, steadyToolbar, pickGroupLayout, sidebarTab, pickColor, openPanel, field, fillField, quickInsert, removePosts, activateTheme, resetStyles, publishIt, frontPage } from "./.kit/helpers.mjs";
 export const name = "notice-box";
 // export const replace = ...: keep the template's, with your own site address in it
 export default async function ({ page, snap, openEditor, WP }) {
@@ -52,14 +52,8 @@ export default async function ({ page, snap, openEditor, WP }) {
   const radius = await field(border, "Radius");
   await away(page); await snap("square", { radius, group }, { hover: false });
   await fillField(page, radius, "24"); await page.waitForTimeout(500);
-  const publish = page.locator(".editor-header__settings .editor-post-publish-button__button");
-  await away(page); await snap("rounded", { radius, group, publish }, { hover: false });
-
-  await publish.click();
-  const notice = page.locator(".components-snackbar").first(); await notice.waitFor({ timeout: 30000 }); await page.waitForTimeout(900);
-  const view = notice.getByRole("link");
-  await away(page); await snap("published", { view }, { hover: false });
-  await frontPage(page, snap, await view.getAttribute("href"), "live");
+  const url = await publishIt(page, snap, "published", { before: "rounded", radius, group });
+  await frontPage(page, snap, url, "live");
 }
 ```
 
